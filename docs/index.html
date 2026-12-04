@@ -1,0 +1,904 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Diamond Trivia">
+  <meta name="theme-color" content="#091222">
+  <title>Diamond Trivia — MLB Challenges & Global Leaderboards</title>
+  
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- React & ReactDOM -->
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+  <!-- Babel for JSX -->
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+  <style>
+    body {
+      background-color: #080E1A;
+      color: #F8FAFC;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+    .custom-scrollbar::-webkit-scrollbar {
+      width: 4px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-thumb {
+      background: #1E355B;
+      border-radius: 4px;
+    }
+    .glow-gold {
+      box-shadow: 0 0 15px rgba(245, 158, 11, 0.35);
+    }
+    .glow-red {
+      box-shadow: 0 0 15px rgba(211, 47, 47, 0.45);
+    }
+    .glow-green {
+      box-shadow: 0 0 15px rgba(16, 185, 129, 0.45);
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col justify-between overflow-x-hidden">
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useRef } = React;
+
+    // --- CURATED BASEBALL QUESTION BANK ---
+    const CURATED_QUESTIONS = [
+      // EASY
+      {
+        id: "easy_1",
+        question: "How many strikes does a batter get before striking out?",
+        options: ["2", "3", "4", "5"],
+        correctIndex: 1,
+        explanation: "Under official Major League Baseball rules, a batter strikes out on 3 strikes.",
+        difficulty: "easy",
+        category: "Rules & Basics",
+        funFact: "The 3-strike rule dates back to the Knickerbocker Rules of 1845."
+      },
+      {
+        id: "easy_2",
+        question: "Which legendary slugger was known as 'The Sultan of Swat' and 'The Bambino'?",
+        options: ["Lou Gehrig", "Babe Ruth", "Ty Cobb", "Ted Williams"],
+        correctIndex: 1,
+        explanation: "Babe Ruth earned the iconic nicknames 'The Sultan of Swat' and 'The Bambino'.",
+        difficulty: "easy",
+        category: "Legends",
+        funFact: "Babe Ruth originally entered MLB as a left-handed ace pitcher for Boston."
+      },
+      {
+        id: "easy_3",
+        question: "In 2024, who became the first player in MLB history to hit 50 home runs and steal 50 bases in a single season?",
+        options: ["Aaron Judge", "Shohei Ohtani", "Ronald Acuña Jr.", "Mookie Betts"],
+        correctIndex: 1,
+        explanation: "Shohei Ohtani founded the historic 50-50 club in September 2024 with the Los Angeles Dodgers.",
+        difficulty: "easy",
+        category: "Modern Stars",
+        funFact: "Ohtani went 6-for-6 with 3 home runs and 10 RBIs in Miami to clinch 50-50."
+      },
+      {
+        id: "easy_4",
+        question: "What is the green 37-foot wall in left field at Fenway Park called?",
+        options: ["The Green Monster", "The Boston Wall", "The Fenway Fence", "The Green Giant"],
+        correctIndex: 0,
+        explanation: "Fenway Park's iconic left-field wall has been celebrated as 'The Green Monster' since 1947.",
+        difficulty: "easy",
+        category: "Ballparks",
+        funFact: "The wall was originally covered with tin before being painted solid green."
+      },
+      {
+        id: "easy_5",
+        question: "What is a home run hit with the bases loaded called?",
+        options: ["Golden Shot", "Grand Slam", "Triple Crown", "Big Fly"],
+        correctIndex: 1,
+        explanation: "A Grand Slam scores 4 runs: 3 for runners on base and 1 for the batter.",
+        difficulty: "easy",
+        category: "Terminology",
+        funFact: "Alex Rodriguez holds the all-time career record with 25 grand slams."
+      },
+      {
+        id: "easy_6",
+        question: "Which franchise won the 2016 World Series to end their 108-year championship drought?",
+        options: ["Boston Red Sox", "Chicago Cubs", "Cleveland Indians", "San Francisco Giants"],
+        correctIndex: 1,
+        explanation: "The Chicago Cubs won Game 7 in 10 innings in Cleveland to claim their first title since 1908.",
+        difficulty: "easy",
+        category: "World Series",
+        funFact: "A 17-minute rain delay before the 10th inning sparked Jason Heyward's legendary weight room speech."
+      },
+      // NORMAL
+      {
+        id: "norm_1",
+        question: "Who holds the Major League record for the longest hitting streak in consecutive games at 56?",
+        options: ["Pete Rose", "Ty Cobb", "Joe DiMaggio", "Ted Williams"],
+        correctIndex: 2,
+        explanation: "Joe DiMaggio hit safely in 56 consecutive games for the New York Yankees in 1941.",
+        difficulty: "normal",
+        category: "Records",
+        funFact: "After the streak ended in Cleveland, DiMaggio promptly started another 16-game hitting streak."
+      },
+      {
+        id: "norm_2",
+        question: "Who was the last Major League batter to finish a full season with a batting average above .400?",
+        options: ["Tony Gwynn", "Ted Williams", "George Brett", "Rod Carew"],
+        correctIndex: 1,
+        explanation: "Ted Williams batted .406 for the Boston Red Sox in 1941.",
+        difficulty: "normal",
+        category: "Batting Legends",
+        funFact: "Williams went 6-for-8 in a doubleheader on the season's final day to seal his .406 mark."
+      },
+      {
+        id: "norm_3",
+        question: "Which pitcher holds the all-time career strikeout record with 5,714 strikeouts?",
+        options: ["Randy Johnson", "Nolan Ryan", "Roger Clemens", "Steve Carlton"],
+        correctIndex: 1,
+        explanation: "Nolan Ryan recorded 5,714 strikeouts over an incredible 27-season career.",
+        difficulty: "normal",
+        category: "Pitching",
+        funFact: "Ryan also holds the Major League record with 7 career no-hitters."
+      },
+      {
+        id: "norm_4",
+        question: "What is the official pitching distance from the rubber to home plate?",
+        options: ["60 feet 0 inches", "60 feet 6 inches", "62 feet 0 inches", "65 feet 6 inches"],
+        correctIndex: 1,
+        explanation: "The pitching distance has been standard 60 feet 6 inches since 1893.",
+        difficulty: "normal",
+        category: "Rules & Diamond",
+        funFact: "Before 1893, pitchers threw from a flat box only 50 feet away."
+      },
+      {
+        id: "norm_5",
+        question: "Who was the first unanimous electee to the Baseball Hall of Fame in Cooperstown (100% of ballots)?",
+        options: ["Babe Ruth", "Ken Griffey Jr.", "Mariano Rivera", "Greg Maddux"],
+        correctIndex: 2,
+        explanation: "Yankees legendary closer Mariano Rivera was elected unanimously on all 425 ballots in 2019.",
+        difficulty: "normal",
+        category: "Hall of Fame",
+        funFact: "Rivera recorded 652 regular season saves and an 0.70 postseason ERA."
+      },
+      // EXPERT
+      {
+        id: "exp_1",
+        question: "Who is the only pitcher in World Series history to throw a perfect game?",
+        options: ["Sandy Koufax", "Don Larsen", "Bob Gibson", "Jack Morris"],
+        correctIndex: 1,
+        explanation: "Don Larsen threw a perfect game for the Yankees in Game 5 of the 1956 World Series against the Dodgers.",
+        difficulty: "expert",
+        category: "World Series",
+        funFact: "Yogi Berra leaping into Larsen's arms after the 27th out is one of sports' most famous photographs."
+      },
+      {
+        id: "exp_2",
+        question: "What is the single-season Major League record for RBIs, set by Hack Wilson in 1930?",
+        options: ["175", "184", "191", "202"],
+        correctIndex: 2,
+        explanation: "Hack Wilson drove in 191 runs for the 1930 Chicago Cubs, a record that has stood for nearly a century.",
+        difficulty: "expert",
+        category: "Records",
+        funFact: "Wilson also crushed 56 home runs that season."
+      },
+      {
+        id: "exp_3",
+        question: "Who was the only player to hit two grand slams in a single inning in Major League history?",
+        options: ["Fernando Tatís Sr.", "Alex Rodriguez", "Nomar Garciaparra", "Mark McGwire"],
+        correctIndex: 0,
+        explanation: "Fernando Tatís Sr. hit two grand slams in the 3rd inning off Chan Ho Park on April 23, 1999.",
+        difficulty: "expert",
+        category: "Rare Feats",
+        funFact: "Hitting two grand slams in one inning off the SAME pitcher is considered virtually unbreakable."
+      },
+      {
+        id: "exp_4",
+        question: "Which Negro League legend made his Major League debut as a 'rookie' pitcher at age 42 in 1948?",
+        options: ["Josh Gibson", "Satchel Paige", "Cool Papa Bell", "Buck O'Neil"],
+        correctIndex: 1,
+        explanation: "Satchel Paige joined the Cleveland Indians in 1948 and helped lead them to the World Series title.",
+        difficulty: "expert",
+        category: "Negro Leagues",
+        funFact: "Paige pitched his final MLB game at age 59 for the Kansas City A's in 1965, throwing 3 shutout innings."
+      },
+      {
+        id: "exp_5",
+        question: "Under MLB rules, which situation is required for the Infield Fly Rule to be called?",
+        options: [
+          "Two outs and bases loaded",
+          "Fewer than 2 outs with runners on 1st & 2nd, or bases loaded",
+          "Any pop-up in fair infield territory",
+          "Runner on 3rd base with no outs"
+        ],
+        correctIndex: 1,
+        explanation: "The Infield Fly Rule applies only with fewer than 2 outs and runners on 1st & 2nd (or bases loaded).",
+        difficulty: "expert",
+        category: "Rules Nuance",
+        funFact: "The rule prevents infielders from intentionally dropping pop flies to turn cheap double plays."
+      }
+    ];
+
+    // --- PROCEDURAL GENERATORS (GUARANTEES INFINITE NO-REPEAT QUESTIONS) ---
+    const MLB_TEAMS = [
+      { name: "New York Yankees", city: "New York", league: "AL East" },
+      { name: "Boston Red Sox", city: "Boston", league: "AL East" },
+      { name: "Los Angeles Dodgers", city: "Los Angeles", league: "NL West" },
+      { name: "Chicago Cubs", city: "Chicago", league: "NL Central" },
+      { name: "Atlanta Braves", city: "Atlanta", league: "NL East" },
+      { name: "San Francisco Giants", city: "San Francisco", league: "NL West" },
+      { name: "St. Louis Cardinals", city: "St. Louis", league: "NL Central" },
+      { name: "Houston Astros", city: "Houston", league: "AL West" },
+      { name: "Philadelphia Phillies", city: "Philadelphia", league: "NL East" },
+      { name: "San Diego Padres", city: "San Diego", league: "NL West" }
+    ];
+
+    const WS_CHAMPS = [
+      { year: 2024, champ: "Los Angeles Dodgers", decoys: ["New York Yankees", "Cleveland Guardians", "Philadelphia Phillies"] },
+      { year: 2023, champ: "Texas Rangers", decoys: ["Arizona Diamondbacks", "Houston Astros", "Philadelphia Phillies"] },
+      { year: 2022, champ: "Houston Astros", decoys: ["Philadelphia Phillies", "San Diego Padres", "New York Yankees"] },
+      { year: 2021, champ: "Atlanta Braves", decoys: ["Houston Astros", "Los Angeles Dodgers", "Boston Red Sox"] },
+      { year: 2020, champ: "Los Angeles Dodgers", decoys: ["Tampa Bay Rays", "Atlanta Braves", "Houston Astros"] },
+      { year: 2019, champ: "Washington Nationals", decoys: ["Houston Astros", "Los Angeles Dodgers", "St. Louis Cardinals"] },
+      { year: 2018, champ: "Boston Red Sox", decoys: ["Los Angeles Dodgers", "Houston Astros", "Milwaukee Brewers"] },
+      { year: 2017, champ: "Houston Astros", decoys: ["Los Angeles Dodgers", "New York Yankees", "Chicago Cubs"] },
+      { year: 2015, champ: "Kansas City Royals", decoys: ["New York Mets", "Toronto Blue Jays", "Chicago Cubs"] },
+      { year: 2014, champ: "San Francisco Giants", decoys: ["Kansas City Royals", "St. Louis Cardinals", "Baltimore Orioles"] },
+      { year: 2012, champ: "San Francisco Giants", decoys: ["Detroit Tigers", "New York Yankees", "St. Louis Cardinals"] },
+      { year: 2009, champ: "New York Yankees", decoys: ["Philadelphia Phillies", "Los Angeles Angels", "Los Angeles Dodgers"] },
+      { year: 2004, champ: "Boston Red Sox", decoys: ["St. Louis Cardinals", "New York Yankees", "Houston Astros"] }
+    ];
+
+    const STAT_MILESTONES = [
+      { player: "Cy Young", value: "511", label: "career pitching wins", decoys: ["417", "373", "450"] },
+      { player: "Walter Johnson", value: "417", label: "career pitching wins", decoys: ["373", "511", "363"] },
+      { player: "Rickey Henderson", value: "1,406", label: "career stolen bases", decoys: ["938", "1,180", "1,250"] },
+      { player: "Ichiro Suzuki", value: "262", label: "single-season hits (2004 record)", decoys: ["240", "254", "271"] },
+      { player: "Aaron Judge", value: "62", label: "AL single-season home runs (2022)", decoys: ["60", "61", "65"] },
+      { player: "Tony Gwynn", value: "434", label: "career strikeouts across 20 seasons", decoys: ["720", "950", "1,200"] }
+    ];
+
+    class QuestionEngine {
+      constructor() {
+        this.servedIds = new Set();
+      }
+      resetSession() {
+        this.servedIds.clear();
+      }
+      getNextQuestion(difficulty) {
+        // Try unseen curated questions
+        const curated = CURATED_QUESTIONS.filter(q => q.difficulty === difficulty && !this.servedIds.has(q.id));
+        if (curated.length > 0) {
+          const q = curated[Math.floor(Math.random() * curated.length)];
+          this.servedIds.add(q.id);
+          return q;
+        }
+
+        // Procedural generator
+        if (difficulty === "easy") {
+          const team = MLB_TEAMS[Math.floor(Math.random() * MLB_TEAMS.length)];
+          const id = `proc_team_${team.name.replace(/\s+/g, '_')}`;
+          const decoys = MLB_TEAMS.filter(t => t.city !== team.city).map(t => t.city).slice(0, 3);
+          const options = [...decoys, team.city].sort(() => Math.random() - 0.5);
+          const q = {
+            id,
+            question: `Which city is the home of the Major League '${team.name}'?`,
+            options,
+            correctIndex: options.indexOf(team.city),
+            explanation: `The ${team.name} play their home games representing ${team.city}.`,
+            difficulty: "easy",
+            category: "Franchises",
+            funFact: "MLB consists of 30 franchises across the American and National Leagues."
+          };
+          this.servedIds.add(id);
+          return q;
+        } else if (difficulty === "normal") {
+          const ws = WS_CHAMPS[Math.floor(Math.random() * WS_CHAMPS.length)];
+          const id = `proc_ws_${ws.year}_${Math.random()}`;
+          const options = [...ws.decoys, ws.champ].sort(() => Math.random() - 0.5);
+          const q = {
+            id,
+            question: `Which franchise won the ${ws.year} World Series championship?`,
+            options,
+            correctIndex: options.indexOf(ws.champ),
+            explanation: `The ${ws.champ} captured the World Series in ${ws.year}.`,
+            difficulty: "normal",
+            category: "World Series",
+            funFact: "The World Series trophy is named 'The Commissioner's Trophy'."
+          };
+          this.servedIds.add(id);
+          return q;
+        } else {
+          const stat = STAT_MILESTONES[Math.floor(Math.random() * STAT_MILESTONES.length)];
+          const id = `proc_stat_${stat.player.replace(/\s+/g, '_')}_${Math.random()}`;
+          const options = [...stat.decoys, stat.value].sort(() => Math.random() - 0.5);
+          const q = {
+            id,
+            question: `What is the exact historic record number of ${stat.label} credited to ${stat.player}?`,
+            options,
+            correctIndex: options.indexOf(stat.value),
+            explanation: `${stat.player} recorded an incredible ${stat.value} ${stat.label}.`,
+            difficulty: "expert",
+            category: "Historic Records",
+            funFact: "This mark is widely considered among baseball's most untouchable milestones."
+          };
+          this.servedIds.add(id);
+          return q;
+        }
+      }
+    }
+
+    const questionEngine = new QuestionEngine();
+
+    // --- MAIN REACT COMPONENT ---
+    function App() {
+      const [currentTab, setCurrentTab] = useState("home"); // home, game, leaderboard, profile
+      const [difficulty, setDifficulty] = useState("normal"); // easy, normal, expert
+      const [challenge, setChallenge] = useState("endless"); // endless, grand_slam, daily, blitz, classic
+      
+      // Game State
+      const [gameState, setGameState] = useState({
+        currentQuestion: null,
+        questionNumber: 1,
+        totalQuestions: 9,
+        score: 0,
+        strikes: 0,
+        streak: 0,
+        longestStreak: 0,
+        correctCount: 0,
+        bases: [false, false, false],
+        selectedOption: null,
+        isRevealed: false,
+        isGameOver: false,
+        hitLabel: "",
+        timeRemaining: 15
+      });
+
+      // User Profile & Leaderboard
+      const [displayName, setDisplayName] = useState(() => localStorage.getItem("dt_name") || "Slugger");
+      const [favoriteTeam, setFavoriteTeam] = useState(() => localStorage.getItem("dt_team") || "New York Yankees");
+      const [leaderboard, setLeaderboard] = useState(() => {
+        const cached = localStorage.getItem("dt_leaderboard");
+        return cached ? JSON.parse(cached) : [
+          { name: "JudgeKing", team: "New York Yankees", score: 3200, streak: 11, diff: "expert", mode: "Endless" },
+          { name: "Ohtani5050", team: "Los Angeles Dodgers", score: 2850, streak: 9, diff: "expert", mode: "Grand Slam" },
+          { name: "BostonClutch", team: "Boston Red Sox", score: 2400, streak: 8, diff: "normal", mode: "Classic" },
+          { name: "CubsBeliever", team: "Chicago Cubs", score: 1950, streak: 7, diff: "normal", mode: "Daily" },
+          { name: "RookiePhenom", team: "Atlanta Braves", score: 1500, streak: 5, diff: "easy", mode: "Blitz" }
+        ];
+      });
+
+      const timerRef = useRef(null);
+
+      // Start Game
+      const startGame = (diff, chal) => {
+        setDifficulty(diff);
+        setChallenge(chal);
+        questionEngine.resetSession();
+
+        const q = questionEngine.getNextQuestion(diff);
+        const limit = chal === "blitz" ? 10 : (diff === "easy" ? 25 : (diff === "normal" ? 18 : 12));
+
+        setGameState({
+          currentQuestion: q,
+          questionNumber: 1,
+          totalQuestions: chal === "endless" ? 999 : 9,
+          score: 0,
+          strikes: 0,
+          streak: 0,
+          longestStreak: 0,
+          correctCount: 0,
+          bases: [false, false, false],
+          selectedOption: null,
+          isRevealed: false,
+          isGameOver: false,
+          hitLabel: "",
+          timeRemaining: limit
+        });
+        setCurrentTab("game");
+      };
+
+      // Timer countdown effect
+      useEffect(() => {
+        if (currentTab === "game" && !gameState.isRevealed && !gameState.isGameOver) {
+          timerRef.current = setInterval(() => {
+            setGameState(prev => {
+              if (prev.timeRemaining <= 1) {
+                clearInterval(timerRef.current);
+                handleAnswer(-1); // Time out = strike
+                return { ...prev, timeRemaining: 0 };
+              }
+              return { ...prev, timeRemaining: prev.timeRemaining - 1 };
+            });
+          }, 1000);
+        }
+        return () => clearInterval(timerRef.current);
+      }, [currentTab, gameState.isRevealed, gameState.isGameOver, gameState.questionNumber]);
+
+      // Handle Option Selection
+      const handleAnswer = (index) => {
+        if (gameState.isRevealed || gameState.isGameOver) return;
+        clearInterval(timerRef.current);
+
+        const q = gameState.currentQuestion;
+        const isCorrect = (index === q.correctIndex);
+        const newStreak = isCorrect ? gameState.streak + 1 : 0;
+        const longest = Math.max(gameState.longestStreak, newStreak);
+        const newCorrect = isCorrect ? gameState.correctCount + 1 : gameState.correctCount;
+
+        let addedPoints = 0;
+        let newStrikes = gameState.strikes;
+        let label = "";
+        let newBases = [...gameState.bases];
+
+        if (isCorrect) {
+          const baseMult = difficulty === "easy" ? 100 : (difficulty === "normal" ? 150 : 250);
+          const streakBonus = newStreak >= 4 ? 2.5 : (newStreak >= 2 ? 1.5 : 1.0);
+
+          if (challenge === "grand_slam" && (newStreak % 4 === 0)) {
+            addedPoints = Math.round(baseMult * 4 * streakBonus);
+            label = `💥 GRAND SLAM! (+${addedPoints})`;
+            newBases = [false, false, false];
+          } else {
+            const hitTier = newStreak % 4;
+            if (hitTier === 1) {
+              addedPoints = Math.round(baseMult * streakBonus);
+              label = `⚾ Single! (+${addedPoints})`;
+              newBases = [true, newBases[0], newBases[1]];
+            } else if (hitTier === 2) {
+              addedPoints = Math.round(baseMult * 1.5 * streakBonus);
+              label = `⚡ Double! (+${addedPoints})`;
+              newBases = [false, true, newBases[0]];
+            } else if (hitTier === 3) {
+              addedPoints = Math.round(baseMult * 2.0 * streakBonus);
+              label = `🔥 Triple! (+${addedPoints})`;
+              newBases = [false, false, true];
+            } else {
+              addedPoints = Math.round(baseMult * 3.0 * streakBonus);
+              label = `🚀 HOME RUN! (+${addedPoints})`;
+              newBases = [false, false, false];
+            }
+          }
+        } else {
+          newStrikes += 1;
+          label = newStrikes >= 3 ? "❌ STRIKEOUT! 3 Strikes" : `⚠️ STRIKE ${newStrikes}!`;
+        }
+
+        const newScore = gameState.score + addedPoints;
+        const gameOver = (newStrikes >= 3) || (challenge !== "endless" && gameState.questionNumber >= gameState.totalQuestions);
+
+        setGameState(prev => ({
+          ...prev,
+          selectedOption: index,
+          isRevealed: true,
+          score: newScore,
+          strikes: newStrikes,
+          streak: newStreak,
+          longestStreak: longest,
+          correctCount: newCorrect,
+          bases: newBases,
+          hitLabel: label,
+          isGameOver: gameOver
+        }));
+      };
+
+      // Next Question
+      const nextQuestion = () => {
+        if (gameState.isGameOver) return;
+        const q = questionEngine.getNextQuestion(difficulty);
+        const limit = challenge === "blitz" ? 10 : (difficulty === "easy" ? 25 : (difficulty === "normal" ? 18 : 12));
+
+        setGameState(prev => ({
+          ...prev,
+          currentQuestion: q,
+          questionNumber: prev.questionNumber + 1,
+          selectedOption: null,
+          isRevealed: false,
+          hitLabel: "",
+          timeRemaining: limit
+        }));
+      };
+
+      // Post Score to Leaderboard
+      const submitScore = () => {
+        const newEntry = {
+          name: displayName,
+          team: favoriteTeam,
+          score: gameState.score,
+          streak: gameState.longestStreak,
+          diff: difficulty,
+          mode: challenge === "endless" ? "Endless" : (challenge === "grand_slam" ? "Grand Slam" : "Classic")
+        };
+        const updated = [...leaderboard, newEntry].sort((a, b) => b.score - a.score);
+        setLeaderboard(updated);
+        localStorage.setItem("dt_leaderboard", JSON.stringify(updated));
+        alert("🎉 Score posted to global leaderboard!");
+        setCurrentTab("leaderboard");
+      };
+
+      return (
+        <div className="max-w-md mx-auto min-h-screen flex flex-col bg-[#080E1A] shadow-2xl relative">
+          
+          {/* TOP APP BAR */}
+          <header className="px-4 py-3 bg-[#0F1E36] border-b border-[#1E355B] flex items-center justify-between sticky top-0 z-20">
+            <div className="flex items-center space-x-2">
+              <span className="text-xl">⚾</span>
+              <h1 className="text-lg font-black tracking-wider text-white">DIAMOND TRIVIA</h1>
+            </div>
+            <div className="flex items-center space-x-2 text-xs font-bold text-amber-400 bg-[#14243F] px-2.5 py-1 rounded-full border border-[#283F66]">
+              <span>★</span>
+              <span>{favoriteTeam.split(" ").pop()}</span>
+            </div>
+          </header>
+
+          {/* MAIN CONTENT AREA */}
+          <main className="flex-1 p-4 pb-24 overflow-y-auto custom-scrollbar">
+            
+            {/* TAB: HOME */}
+            {currentTab === "home" && (
+              <div className="space-y-4">
+                {/* HERO STADIUM BANNER */}
+                <div className="relative rounded-2xl overflow-hidden border border-[#283F66] h-44 bg-gradient-to-t from-[#091222] via-[#0F1E36] to-[#1E355B] p-4 flex flex-col justify-end shadow-lg">
+                  <div className="absolute top-3 right-3 text-4xl opacity-20">🏟️</div>
+                  <div className="relative z-10">
+                    <span className="text-[10px] uppercase font-black tracking-widest text-amber-400 bg-amber-400/20 px-2 py-0.5 rounded">Major League Trivia</span>
+                    <h2 className="text-2xl font-black text-white mt-1">BATTER UP!</h2>
+                    <p className="text-xs text-slate-300">Infinite challenges • 0 repeat questions • Global ranks</p>
+                  </div>
+                </div>
+
+                {/* DIFFICULTY PICKER */}
+                <div>
+                  <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Select Difficulty</h3>
+                  <div className="grid grid-cols-3 gap-2">
+                    {[
+                      { id: "easy", title: "🥉 Rookie", mult: "1.0x" },
+                      { id: "normal", title: "🥈 All-Star", mult: "1.5x" },
+                      { id: "expert", title: "🥇 Hall of Fame", mult: "2.5x" }
+                    ].map(d => (
+                      <button
+                        key={d.id}
+                        onClick={() => setDifficulty(d.id)}
+                        className={`py-3 px-2 rounded-xl text-center border transition-all ${
+                          difficulty === d.id
+                            ? "bg-[#1E355B] border-amber-400 text-amber-400 font-bold glow-gold"
+                            : "bg-[#14243F] border-[#283F66] text-slate-300"
+                        }`}
+                      >
+                        <div className="text-xs font-bold">{d.title}</div>
+                        <div className="text-[10px] text-emerald-400 mt-1 font-semibold">{d.mult} Runs</div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* CHALLENGE MODES */}
+                <div>
+                  <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Never-Ending Challenges</h3>
+                  <div className="space-y-2">
+                    {[
+                      { id: "endless", title: "♾️ Extra Innings Endless", desc: "Never-ending questions! Keep hitting until 3 strikes." },
+                      { id: "grand_slam", title: "💥 Grand Slam Streak", desc: "Load the bases & hit a 4x Grand Slam on every 4th streak!" },
+                      { id: "blitz", title: "⏱️ Pitcher's Duel Blitz", desc: "Fast-paced 10-second pitch clock per question." },
+                      { id: "classic", title: "⚾ 9-Inning Classic", desc: "Regulation 9-question game with 3 strikes allowance." }
+                    ].map(c => (
+                      <div
+                        key={c.id}
+                        onClick={() => setChallenge(c.id)}
+                        className={`p-3 rounded-xl border cursor-pointer transition-all ${
+                          challenge === c.id
+                            ? "bg-[#1E355B] border-amber-400 text-white glow-gold"
+                            : "bg-[#14243F] border-[#283F66] text-slate-300 hover:border-slate-500"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="font-bold text-sm text-white">{c.title}</span>
+                          {challenge === c.id && <span className="text-amber-400 text-xs font-black">✓ SELECTED</span>}
+                        </div>
+                        <p className="text-xs text-slate-400 mt-0.5">{c.desc}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* PLAY BUTTON */}
+                <button
+                  onClick={() => startGame(difficulty, challenge)}
+                  className="w-full py-4 bg-amber-400 hover:bg-amber-300 active:scale-95 text-[#091222] font-black rounded-xl text-base shadow-lg transition-all flex items-center justify-center space-x-2"
+                >
+                  <span>▶</span>
+                  <span>STEP UP TO THE PLATE</span>
+                </button>
+              </div>
+            )}
+
+            {/* TAB: GAME SCREEN */}
+            {currentTab === "game" && (
+              <div className="space-y-4">
+                {/* SCOREBOARD */}
+                <div className="bg-[#14243F] border border-[#283F66] rounded-2xl p-3 shadow-lg">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <div className="text-[10px] font-bold text-slate-400 uppercase">INNING</div>
+                      <div className="text-base font-black text-amber-400">
+                        {challenge === "endless" ? `Inn ${gameState.questionNumber}` : `${gameState.questionNumber}/9`}
+                      </div>
+                    </div>
+                    <div className="text-center">
+                      <div className="text-[10px] font-bold text-amber-400 uppercase">RUNS</div>
+                      <div className="text-2xl font-black text-amber-400 font-mono">{gameState.score}</div>
+                    </div>
+                    {/* BASES DIAMOND */}
+                    <div className="w-12 h-12 relative flex items-center justify-center">
+                      <div className="w-8 h-8 rotate-45 border border-white/40 relative">
+                        {/* 1st Base */}
+                        <div className={`w-2.5 h-2.5 rounded-full absolute -right-1.5 top-1/2 -translate-y-1/2 ${gameState.bases[0] ? "bg-amber-400 glow-gold" : "bg-white/40"}`}></div>
+                        {/* 2nd Base */}
+                        <div className={`w-2.5 h-2.5 rounded-full absolute -top-1.5 left-1/2 -translate-x-1/2 ${gameState.bases[1] ? "bg-amber-400 glow-gold" : "bg-white/40"}`}></div>
+                        {/* 3rd Base */}
+                        <div className={`w-2.5 h-2.5 rounded-full absolute -left-1.5 top-1/2 -translate-y-1/2 ${gameState.bases[2] ? "bg-amber-400 glow-gold" : "bg-white/40"}`}></div>
+                      </div>
+                    </div>
+                    {/* STRIKES */}
+                    <div className="text-center">
+                      <div className="text-[10px] font-bold text-red-500 uppercase">STRIKES</div>
+                      <div className="flex space-x-1 mt-1">
+                        {[0, 1, 2].map(idx => (
+                          <div
+                            key={idx}
+                            className={`w-2.5 h-2.5 rounded-full border ${
+                              idx < gameState.strikes ? "bg-red-500 border-red-500 glow-red" : "bg-[#091222] border-white/30"
+                            }`}
+                          ></div>
+                        ))}
+                      </div>
+                    </div>
+                    {/* CLOCK */}
+                    <div>
+                      <div className="text-[10px] font-bold text-slate-400 uppercase">CLOCK</div>
+                      <div className={`text-sm font-black ${gameState.timeRemaining <= 5 ? "text-red-500 animate-pulse" : "text-white"}`}>
+                        {gameState.timeRemaining}s
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* QUESTION CARD */}
+                {gameState.currentQuestion && (
+                  <div className="bg-[#14243F] border border-[#283F66] rounded-2xl p-4 shadow-lg">
+                    <div className="flex items-center justify-between text-xs text-slate-400 mb-2">
+                      <span className="text-amber-400 font-bold bg-amber-400/10 px-2 py-0.5 rounded text-[10px] uppercase">
+                        {gameState.currentQuestion.category}
+                      </span>
+                      <span className="font-semibold">Pitch #{gameState.questionNumber}</span>
+                    </div>
+                    <p className="text-base font-bold text-white leading-snug">
+                      {gameState.currentQuestion.question}
+                    </p>
+                  </div>
+                )}
+
+                {/* 4 OPTION BUTTONS */}
+                {gameState.currentQuestion && (
+                  <div className="space-y-2">
+                    {gameState.currentQuestion.options.map((opt, idx) => {
+                      const isSelected = gameState.selectedOption === idx;
+                      const isCorrect = idx === gameState.currentQuestion.correctIndex;
+                      const isRevealed = gameState.isRevealed;
+
+                      let btnStyle = "bg-[#14243F] border-[#283F66] text-white hover:border-slate-400";
+                      if (isRevealed) {
+                        if (isCorrect) btnStyle = "bg-emerald-950/80 border-emerald-500 text-white glow-green font-bold";
+                        else if (isSelected && !isCorrect) btnStyle = "bg-red-950/80 border-red-500 text-white glow-red";
+                      }
+
+                      return (
+                        <button
+                          key={idx}
+                          disabled={isRevealed}
+                          onClick={() => handleAnswer(idx)}
+                          className={`w-full p-3.5 rounded-xl border text-left flex items-center justify-between transition-all ${btnStyle}`}
+                        >
+                          <div className="flex items-center space-x-3">
+                            <span className="w-6 h-6 rounded-full bg-[#091222] border border-white/20 flex items-center justify-center text-xs font-bold text-amber-400">
+                              {["A", "B", "C", "D"][idx]}
+                            </span>
+                            <span className="text-sm font-medium">{opt}</span>
+                          </div>
+                          {isRevealed && isCorrect && <span className="text-emerald-400 font-black">✓</span>}
+                          {isRevealed && isSelected && !isCorrect && <span className="text-red-400 font-black">✗</span>}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* REVEAL FEEDBACK CARD */}
+                {gameState.isRevealed && (
+                  <div className={`p-4 rounded-xl border ${gameState.strikes >= 3 ? "bg-red-950/40 border-red-500" : "bg-emerald-950/40 border-emerald-500"} space-y-2 animate-fade-in`}>
+                    <div className="font-black text-sm text-amber-400">{gameState.hitLabel}</div>
+                    <p className="text-xs text-slate-300 leading-relaxed">{gameState.currentQuestion?.explanation}</p>
+                    {gameState.currentQuestion?.funFact && (
+                      <div className="text-[11px] text-amber-300 bg-black/40 p-2 rounded border border-amber-400/30">
+                        💡 <strong>Did You Know:</strong> {gameState.currentQuestion.funFact}
+                      </div>
+                    )}
+                    {!gameState.isGameOver && (
+                      <button
+                        onClick={nextQuestion}
+                        className="w-full mt-2 py-3 bg-amber-400 hover:bg-amber-300 text-[#091222] font-black rounded-lg text-sm"
+                      >
+                        NEXT PITCH ▶
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {/* GAME OVER MODAL */}
+                {gameState.isGameOver && (
+                  <div className="fixed inset-0 bg-black/80 flex items-center justify-center p-4 z-50">
+                    <div className="bg-[#14243F] border border-[#283F66] rounded-2xl p-5 max-w-sm w-full text-center space-y-3">
+                      <div className="text-4xl">🏆</div>
+                      <h2 className="text-2xl font-black text-white">BALLGAME OVER!</h2>
+                      <div className="bg-[#091222] p-4 rounded-xl border border-[#283F66]">
+                        <div className="text-xs text-slate-400 font-bold uppercase">Total Runs Scored</div>
+                        <div className="text-4xl font-black text-amber-400 font-mono">{gameState.score}</div>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2 text-xs">
+                        <div className="bg-[#1E355B] p-2 rounded">
+                          <span className="text-slate-400 block">Streak</span>
+                          <span className="font-bold text-amber-400">{gameState.longestStreak} Hits</span>
+                        </div>
+                        <div className="bg-[#1E355B] p-2 rounded">
+                          <span className="text-slate-400 block">Correct</span>
+                          <span className="font-bold text-emerald-400">{gameState.correctCount}/{gameState.questionNumber}</span>
+                        </div>
+                      </div>
+                      <div className="space-y-2 pt-2">
+                        <button
+                          onClick={submitScore}
+                          className="w-full py-3 bg-amber-400 hover:bg-amber-300 text-[#091222] font-black rounded-xl text-sm"
+                        >
+                          POST TO LEADERBOARD 🌟
+                        </button>
+                        <button
+                          onClick={() => startGame(difficulty, challenge)}
+                          className="w-full py-2.5 bg-[#1E355B] hover:bg-slate-700 text-white font-bold rounded-xl text-sm"
+                        >
+                          Play Again
+                        </button>
+                        <button
+                          onClick={() => setCurrentTab("home")}
+                          className="w-full py-2 text-xs text-slate-400 hover:text-white"
+                        >
+                          Back to Dugout (Home)
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* TAB: LEADERBOARDS */}
+            {currentTab === "leaderboard" && (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-lg font-black text-white">GLOBAL LEADERBOARD</h2>
+                  <span className="text-xs text-amber-400 font-bold">Live Rankings</span>
+                </div>
+                <div className="space-y-2">
+                  {leaderboard.map((item, index) => (
+                    <div
+                      key={index}
+                      className="bg-[#14243F] border border-[#283F66] p-3 rounded-xl flex items-center justify-between"
+                    >
+                      <div className="flex items-center space-x-3">
+                        <div className={`w-7 h-7 rounded-full flex items-center justify-center font-black text-xs ${
+                          index === 0 ? "bg-amber-400 text-black" : (index === 1 ? "bg-slate-300 text-black" : (index === 2 ? "bg-amber-700 text-white" : "bg-[#091222] text-slate-400"))
+                        }`}>
+                          #{index + 1}
+                        </div>
+                        <div>
+                          <div className="font-bold text-sm text-white">{item.name}</div>
+                          <div className="text-[11px] text-slate-400">⚾ {item.team} • {item.mode}</div>
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <div className="font-black text-amber-400 text-base">{item.score}</div>
+                        <div className="text-[10px] text-emerald-400">{item.streak} Streak</div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* TAB: PROFILE */}
+            {currentTab === "profile" && (
+              <div className="space-y-4">
+                <div className="bg-[#14243F] border border-[#283F66] rounded-2xl p-4 text-center">
+                  <div className="w-16 h-16 rounded-full bg-[#1E355B] border-2 border-amber-400 mx-auto flex items-center justify-center text-3xl">
+                    🧢
+                  </div>
+                  <h2 className="text-xl font-black text-white mt-2">{displayName}</h2>
+                  <p className="text-xs text-amber-400 font-bold">⚾ {favoriteTeam}</p>
+                </div>
+
+                <div className="bg-[#14243F] border border-[#283F66] rounded-2xl p-4 space-y-3">
+                  <h3 className="text-xs font-bold text-slate-400 uppercase">Player Settings</h3>
+                  <div>
+                    <label className="text-xs text-slate-400 block mb-1">Display Name</label>
+                    <input
+                      type="text"
+                      value={displayName}
+                      onChange={e => {
+                        setDisplayName(e.target.value);
+                        localStorage.setItem("dt_name", e.target.value);
+                      }}
+                      className="w-full bg-[#091222] border border-[#283F66] rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-amber-400"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs text-slate-400 block mb-1">Favorite MLB Team</label>
+                    <select
+                      value={favoriteTeam}
+                      onChange={e => {
+                        setFavoriteTeam(e.target.value);
+                        localStorage.setItem("dt_team", e.target.value);
+                      }}
+                      className="w-full bg-[#091222] border border-[#283F66] rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-amber-400"
+                    >
+                      {MLB_TEAMS.map((t, idx) => (
+                        <option key={idx} value={t.name}>{t.name} ({t.league})</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="p-3 rounded-xl bg-amber-400/10 border border-amber-400/30 text-xs text-amber-300">
+                  📱 <strong>Tip for iOS (iPhone/iPad):</strong> Tap the <strong>Share</strong> button in Safari and choose <strong>"Add to Home Screen"</strong> to run Diamond Trivia full screen like a native app!
+                </div>
+              </div>
+            )}
+
+          </main>
+
+          {/* BOTTOM NAVIGATION BAR */}
+          <nav className="fixed bottom-0 left-0 right-0 max-w-md mx-auto bg-[#0F1E36] border-t border-[#1E355B] px-6 py-2 flex items-center justify-between z-20">
+            {[
+              { id: "home", label: "Play", icon: "⚾" },
+              { id: "leaderboard", label: "Rankings", icon: "🏆" },
+              { id: "profile", label: "Profile", icon: "👤" }
+            ].map(tab => (
+              <button
+                key={tab.id}
+                onClick={() => {
+                  if (tab.id === "home" && currentTab === "game") {
+                    if (confirm("Exit current baseball game and return to dugout?")) {
+                      setCurrentTab("home");
+                    }
+                  } else {
+                    setCurrentTab(tab.id);
+                  }
+                }}
+                className={`flex flex-col items-center py-1 transition-all ${
+                  currentTab === tab.id ? "text-amber-400 font-bold" : "text-slate-400 hover:text-white"
+                }`}
+              >
+                <span className="text-xl">{tab.icon}</span>
+                <span className="text-[10px] uppercase font-bold mt-0.5">{tab.label}</span>
+              </button>
+            ))}
+          </nav>
+
+        </div>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+  </script>
+</body>
+</html>

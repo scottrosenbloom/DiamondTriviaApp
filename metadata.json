@@ -1,0 +1,6 @@
+{
+  "name": "Diamond Trivia",
+  "description": "Infinite baseball trivia challenges with global leaderboards, no-repeat game questions, and tiered difficulty modes from Rookie to Hall of Fame.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

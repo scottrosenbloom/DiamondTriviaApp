@@ -1,0 +1,160 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User profile with trivia statistics and personal baseball preferences",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated user's Google UID"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Player display name"
+        },
+        "favoriteTeam": {
+          "type": "string",
+          "description": "Player's favorite MLB team"
+        },
+        "totalScore": {
+          "type": "integer",
+          "description": "Cumulative score across all games"
+        },
+        "gamesPlayed": {
+          "type": "integer",
+          "description": "Total trivia games played"
+        },
+        "easyHighScore": {
+          "type": "integer",
+          "description": "Highest score achieved in Easy difficulty"
+        },
+        "normalHighScore": {
+          "type": "integer",
+          "description": "Highest score achieved in Normal difficulty"
+        },
+        "expertHighScore": {
+          "type": "integer",
+          "description": "Highest score achieved in Expert difficulty"
+        },
+        "challengesCompleted": {
+          "type": "integer",
+          "description": "Total special challenge events completed"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of profile creation"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last profile update"
+        }
+      },
+      "required": ["userId", "displayName", "favoriteTeam", "totalScore", "gamesPlayed", "easyHighScore", "normalHighScore", "expertHighScore", "challengesCompleted", "createdAt", "updatedAt"]
+    },
+    "LeaderboardScore": {
+      "title": "LeaderboardScore",
+      "description": "Global leaderboard entry posted by players to compete with friends",
+      "type": "object",
+      "properties": {
+        "scoreId": {
+          "type": "string",
+          "description": "Unique score identifier"
+        },
+        "userId": {
+          "type": "string",
+          "description": "UID of the player who achieved the score"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name of the player"
+        },
+        "favoriteTeam": {
+          "type": "string",
+          "description": "Favorite team associated with the player"
+        },
+        "difficulty": {
+          "type": "string",
+          "enum": ["easy", "normal", "expert"],
+          "description": "Difficulty level of the game"
+        },
+        "score": {
+          "type": "integer",
+          "description": "Final score earned in the game"
+        },
+        "correctAnswers": {
+          "type": "integer",
+          "description": "Count of correct trivia answers"
+        },
+        "streak": {
+          "type": "integer",
+          "description": "Longest consecutive correct answer streak"
+        },
+        "challengeType": {
+          "type": "string",
+          "description": "Game or challenge mode identifier (e.g., standard, daily, endless_innings, grand_slam)"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the score submission"
+        }
+      },
+      "required": ["scoreId", "userId", "displayName", "favoriteTeam", "difficulty", "score", "correctAnswers", "streak", "challengeType", "createdAt"]
+    },
+    "GameHistory": {
+      "title": "GameHistory",
+      "description": "Player personal game result history record",
+      "type": "object",
+      "properties": {
+        "gameId": {
+          "type": "string",
+          "description": "Unique game session ID"
+        },
+        "userId": {
+          "type": "string",
+          "description": "Owner user UID"
+        },
+        "difficulty": {
+          "type": "string",
+          "enum": ["easy", "normal", "expert"],
+          "description": "Difficulty played"
+        },
+        "score": {
+          "type": "integer",
+          "description": "Score achieved"
+        },
+        "accuracy": {
+          "type": "integer",
+          "description": "Percentage accuracy (0-100)"
+        },
+        "challengeName": {
+          "type": "string",
+          "description": "Name of challenge or game mode"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when game was finished"
+        }
+      },
+      "required": ["gameId", "userId", "difficulty", "score", "accuracy", "challengeName", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profile document isolated per user"
+    },
+    "/leaderboard/{scoreId}": {
+      "schema": { "$ref": "#/entities/LeaderboardScore" },
+      "description": "Global leaderboard scores viewable by all signed in users"
+    },
+    "/users/{userId}/history/{gameId}": {
+      "schema": { "$ref": "#/entities/GameHistory" },
+      "description": "Personal game history subcollection for each player"
+    }
+  }
+}
