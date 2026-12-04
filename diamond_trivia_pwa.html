@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-title" content="Diamond Trivia">
   <meta name="theme-color" content="#091222">
   <title>Diamond Trivia — MLB Challenges & Global Leaderboards</title>
-  
+
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- React & ReactDOM -->
@@ -41,13 +41,224 @@
     .glow-green {
       box-shadow: 0 0 15px rgba(16, 185, 129, 0.45);
     }
+    .safe-top {
+      padding-top: max(0.75rem, env(safe-area-inset-top));
+    }
+    .safe-bottom {
+      padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+    }
   </style>
+
+  <!-- Firebase Web SDK (Auth + Named Firestore Database synced with Android app) -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
+    import {
+      getAuth,
+      GoogleAuthProvider,
+      signInWithPopup,
+      signInWithRedirect,
+      getRedirectResult,
+      signOut,
+      onAuthStateChanged
+    } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
+    import {
+      getFirestore,
+      collection,
+      doc,
+      getDoc,
+      setDoc,
+      updateDoc,
+      query,
+      where,
+      onSnapshot,
+      serverTimestamp
+    } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyA4267Y1aLW7r0Kzqlk-_jzxkBlg-KGFGU",
+      authDomain: "gen-lang-client-0110921557.firebaseapp.com",
+      projectId: "gen-lang-client-0110921557",
+      storageBucket: "gen-lang-client-0110921557.firebasestorage.app",
+      messagingSenderId: "502971321490",
+      appId: "1:502971321490:android:9ebfe7a36dcb1c1595aa4b"
+    };
+
+    const FIRESTORE_DATABASE_ID = "ai-studio-android-diamondt-dd58d84a-2410-43bb-9518-9926354586f1";
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app, FIRESTORE_DATABASE_ID);
+    const googleProvider = new GoogleAuthProvider();
+    googleProvider.setCustomParameters({ prompt: "select_account" });
+
+    // Surface redirect result errors if redirect fallback was used
+    getRedirectResult(auth).catch((err) => {
+      console.warn("Firebase redirect result warning:", err);
+      window.__fbRedirectError = err;
+    });
+
+    window.fbBridge = {
+      auth,
+      db,
+      googleProvider,
+      onAuthStateChanged: (cb) => onAuthStateChanged(auth, cb),
+      signInWithGoogle: async () => {
+        try {
+          return await signInWithPopup(auth, googleProvider);
+        } catch (err) {
+          if (err && (err.code === "auth/popup-blocked" || err.code === "auth/operation-not-supported-in-this-environment")) {
+            await signInWithRedirect(auth, googleProvider);
+            return null;
+          }
+          throw err;
+        }
+      },
+      signOutUser: () => signOut(auth),
+      observeLeaderboard: (difficultyFilter, onData, onError) => {
+        const colRef = collection(db, "leaderboard");
+        const q = (difficultyFilter && difficultyFilter !== "all")
+          ? query(colRef, where("difficulty", "==", difficultyFilter))
+          : colRef;
+        return onSnapshot(
+          q,
+          (snapshot) => {
+            const items = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
+            items.sort((a, b) => (b.score || 0) - (a.score || 0));
+            onData(items);
+          },
+          (err) => {
+            if (onError) onError(err);
+          }
+        );
+      },
+      observeUserProfile: (uid, onData, onError) => {
+        const docRef = doc(db, "users", uid);
+        return onSnapshot(
+          docRef,
+          (snap) => {
+            onData(snap.exists() ? snap.data() : null);
+          },
+          (err) => {
+            if (onError) onError(err);
+          }
+        );
+      },
+      saveUserProfile: async (uid, profileData) => {
+        const docRef = doc(db, "users", uid);
+        const snap = await getDoc(docRef);
+        const safeName = (profileData.displayName || "Slugger").trim().slice(0, 32);
+        const displayName = safeName.length >= 2 ? safeName : "Slugger";
+        const safeTeam = (profileData.favoriteTeam || "New York Yankees").trim().slice(0, 40);
+        const favoriteTeam = safeTeam.length >= 2 ? safeTeam : "New York Yankees";
+
+        const baseFields = {
+          displayName,
+          favoriteTeam,
+          totalScore: Math.max(0, Math.floor(profileData.totalScore || 0)),
+          gamesPlayed: Math.max(0, Math.floor(profileData.gamesPlayed || 0)),
+          easyHighScore: Math.max(0, Math.floor(profileData.easyHighScore || 0)),
+          normalHighScore: Math.max(0, Math.floor(profileData.normalHighScore || 0)),
+          expertHighScore: Math.max(0, Math.floor(profileData.expertHighScore || 0)),
+          challengesCompleted: Math.max(0, Math.floor(profileData.challengesCompleted || 0)),
+          updatedAt: serverTimestamp()
+        };
+
+        if (!snap.exists()) {
+          await setDoc(docRef, {
+            userId: uid,
+            ...baseFields,
+            createdAt: serverTimestamp()
+          });
+        } else {
+          await updateDoc(docRef, baseFields);
+        }
+      },
+      submitScore: async (uid, entry) => {
+        const scoreId = `score_${uid}_${Date.now()}`;
+        const docRef = doc(db, "leaderboard", scoreId);
+        const safeName = (entry.displayName || "Slugger").trim().slice(0, 32);
+        const displayName = safeName.length >= 2 ? safeName : "Slugger";
+        const safeTeam = (entry.favoriteTeam || "New York Yankees").trim().slice(0, 40);
+        const favoriteTeam = safeTeam.length >= 2 ? safeTeam : "New York Yankees";
+
+        await setDoc(docRef, {
+          scoreId,
+          userId: uid,
+          displayName,
+          favoriteTeam,
+          difficulty: entry.difficulty,
+          score: Math.max(0, Math.floor(entry.score || 0)),
+          correctAnswers: Math.max(0, Math.floor(entry.correctAnswers || 0)),
+          streak: Math.max(0, Math.floor(entry.streak || 0)),
+          challengeType: (entry.challengeType || "standard").slice(0, 64),
+          createdAt: serverTimestamp()
+        });
+        return scoreId;
+      },
+      recordGameHistory: async (uid, game) => {
+        const gameId = `game_${Date.now()}_${Math.floor(Math.random() * 100000)}`;
+        const docRef = doc(db, "users", uid, "history", gameId);
+        await setDoc(docRef, {
+          gameId,
+          userId: uid,
+          difficulty: game.difficulty,
+          score: Math.max(0, Math.floor(game.score || 0)),
+          accuracy: Math.max(0, Math.min(100, Math.floor(game.accuracy || 0))),
+          challengeName: (game.challengeName || "9-Inning Classic").slice(0, 64),
+          createdAt: serverTimestamp()
+        });
+      }
+    };
+    window.dispatchEvent(new Event("fb-bridge-ready"));
+  </script>
 </head>
 <body class="min-h-screen flex flex-col justify-between overflow-x-hidden">
   <div id="root"></div>
 
   <script type="text/babel">
     const { useState, useEffect, useRef } = React;
+
+    // --- ALL 30 MLB TEAMS (MATCHES ANDROID MlbTeams.kt) ---
+    const MLB_TEAMS = [
+      { name: "Arizona Diamondbacks", city: "Phoenix", abbr: "ARI", league: "NL West" },
+      { name: "Atlanta Braves", city: "Atlanta", abbr: "ATL", league: "NL East" },
+      { name: "Baltimore Orioles", city: "Baltimore", abbr: "BAL", league: "AL East" },
+      { name: "Boston Red Sox", city: "Boston", abbr: "BOS", league: "AL East" },
+      { name: "Chicago Cubs", city: "Chicago", abbr: "CHC", league: "NL Central" },
+      { name: "Chicago White Sox", city: "Chicago", abbr: "CWS", league: "AL Central" },
+      { name: "Cincinnati Reds", city: "Cincinnati", abbr: "CIN", league: "NL Central" },
+      { name: "Cleveland Guardians", city: "Cleveland", abbr: "CLE", league: "AL Central" },
+      { name: "Colorado Rockies", city: "Denver", abbr: "COL", league: "NL West" },
+      { name: "Detroit Tigers", city: "Detroit", abbr: "DET", league: "AL Central" },
+      { name: "Houston Astros", city: "Houston", abbr: "HOU", league: "AL West" },
+      { name: "Kansas City Royals", city: "Kansas City", abbr: "KC", league: "AL Central" },
+      { name: "Los Angeles Angels", city: "Anaheim", abbr: "LAA", league: "AL West" },
+      { name: "Los Angeles Dodgers", city: "Los Angeles", abbr: "LAD", league: "NL West" },
+      { name: "Miami Marlins", city: "Miami", abbr: "MIA", league: "NL East" },
+      { name: "Milwaukee Brewers", city: "Milwaukee", abbr: "MIL", league: "NL Central" },
+      { name: "Minnesota Twins", city: "Minneapolis", abbr: "MIN", league: "AL Central" },
+      { name: "New York Mets", city: "New York", abbr: "NYM", league: "NL East" },
+      { name: "New York Yankees", city: "New York", abbr: "NYY", league: "AL East" },
+      { name: "Oakland Athletics", city: "Oakland", abbr: "OAK", league: "AL West" },
+      { name: "Philadelphia Phillies", city: "Philadelphia", abbr: "PHI", league: "NL East" },
+      { name: "Pittsburgh Pirates", city: "Pittsburgh", abbr: "PIT", league: "NL Central" },
+      { name: "San Diego Padres", city: "San Diego", abbr: "SD", league: "NL West" },
+      { name: "San Francisco Giants", city: "San Francisco", abbr: "SF", league: "NL West" },
+      { name: "Seattle Mariners", city: "Seattle", abbr: "SEA", league: "AL West" },
+      { name: "St. Louis Cardinals", city: "St. Louis", abbr: "STL", league: "NL Central" },
+      { name: "Tampa Bay Rays", city: "St. Petersburg", abbr: "TB", league: "AL East" },
+      { name: "Texas Rangers", city: "Arlington", abbr: "TEX", league: "AL West" },
+      { name: "Toronto Blue Jays", city: "Toronto", abbr: "TOR", league: "AL East" },
+      { name: "Washington Nationals", city: "Washington", abbr: "WSH", league: "NL East" }
+    ];
+
+    const CHALLENGE_MODES = [
+      { id: "endless_innings", title: "♾️ Extra Innings Endless", shortTitle: "Extra Innings Endless", desc: "Never-ending questions! Keep hitting until 3 strikes.", isEndless: true, totalQuestions: 999 },
+      { id: "grand_slam", title: "💥 Grand Slam Streak", shortTitle: "Grand Slam Streak", desc: "Load the bases & hit a 4x Grand Slam on every 4th streak!", isEndless: false, totalQuestions: 12 },
+      { id: "daily", title: "📅 Daily Diamond Challenge", shortTitle: "Daily Diamond Challenge", desc: "Today's hand-picked challenge. Compare globally.", isEndless: false, totalQuestions: 9 },
+      { id: "speed_round", title: "⏱️ Pitcher's Duel Blitz", shortTitle: "Pitcher's Duel Blitz", desc: "Fast-paced 10-second pitch clock per question.", isEndless: false, totalQuestions: 10 },
+      { id: "standard", title: "⚾ 9-Inning Classic", shortTitle: "9-Inning Classic", desc: "Regulation 9-question game with 3 strikes allowance.", isEndless: false, totalQuestions: 9 }
+    ];
 
     // --- CURATED BASEBALL QUESTION BANK ---
     const CURATED_QUESTIONS = [
@@ -221,20 +432,6 @@
       }
     ];
 
-    // --- PROCEDURAL GENERATORS (GUARANTEES INFINITE NO-REPEAT QUESTIONS) ---
-    const MLB_TEAMS = [
-      { name: "New York Yankees", city: "New York", league: "AL East" },
-      { name: "Boston Red Sox", city: "Boston", league: "AL East" },
-      { name: "Los Angeles Dodgers", city: "Los Angeles", league: "NL West" },
-      { name: "Chicago Cubs", city: "Chicago", league: "NL Central" },
-      { name: "Atlanta Braves", city: "Atlanta", league: "NL East" },
-      { name: "San Francisco Giants", city: "San Francisco", league: "NL West" },
-      { name: "St. Louis Cardinals", city: "St. Louis", league: "NL Central" },
-      { name: "Houston Astros", city: "Houston", league: "AL West" },
-      { name: "Philadelphia Phillies", city: "Philadelphia", league: "NL East" },
-      { name: "San Diego Padres", city: "San Diego", league: "NL West" }
-    ];
-
     const WS_CHAMPS = [
       { year: 2024, champ: "Los Angeles Dodgers", decoys: ["New York Yankees", "Cleveland Guardians", "Philadelphia Phillies"] },
       { year: 2023, champ: "Texas Rangers", decoys: ["Arizona Diamondbacks", "Houston Astros", "Philadelphia Phillies"] },
@@ -268,7 +465,6 @@
         this.servedIds.clear();
       }
       getNextQuestion(difficulty) {
-        // Try unseen curated questions
         const curated = CURATED_QUESTIONS.filter(q => q.difficulty === difficulty && !this.servedIds.has(q.id));
         if (curated.length > 0) {
           const q = curated[Math.floor(Math.random() * curated.length)];
@@ -276,29 +472,55 @@
           return q;
         }
 
-        // Procedural generator
         if (difficulty === "easy") {
-          const team = MLB_TEAMS[Math.floor(Math.random() * MLB_TEAMS.length)];
-          const id = `proc_team_${team.name.replace(/\s+/g, '_')}`;
-          const decoys = MLB_TEAMS.filter(t => t.city !== team.city).map(t => t.city).slice(0, 3);
-          const options = [...decoys, team.city].sort(() => Math.random() - 0.5);
-          const q = {
-            id,
-            question: `Which city is the home of the Major League '${team.name}'?`,
-            options,
-            correctIndex: options.indexOf(team.city),
-            explanation: `The ${team.name} play their home games representing ${team.city}.`,
-            difficulty: "easy",
-            category: "Franchises",
-            funFact: "MLB consists of 30 franchises across the American and National Leagues."
-          };
-          this.servedIds.add(id);
-          return q;
+          const unseenTeams = MLB_TEAMS.filter(t => !this.servedIds.has(`proc_team_${t.abbr}`));
+          const pool = unseenTeams.length > 0 ? unseenTeams : MLB_TEAMS;
+          const team = pool[Math.floor(Math.random() * pool.length)];
+          const id = unseenTeams.length > 0 ? `proc_team_${team.abbr}` : `proc_league_${team.abbr}_${this.servedIds.size}`;
+          const askLeague = unseenTeams.length === 0;
+
+          if (!askLeague) {
+            const decoys = MLB_TEAMS.filter(t => t.city !== team.city)
+              .sort(() => Math.random() - 0.5)
+              .map(t => t.city)
+              .filter((v, i, a) => a.indexOf(v) === i)
+              .slice(0, 3);
+            const options = [...decoys, team.city].sort(() => Math.random() - 0.5);
+            this.servedIds.add(id);
+            return {
+              id,
+              question: `Which city is the home of the Major League '${team.name}'?`,
+              options,
+              correctIndex: options.indexOf(team.city),
+              explanation: `The ${team.name} play their home games representing ${team.city}.`,
+              difficulty: "easy",
+              category: "Franchises",
+              funFact: "MLB consists of 30 franchises across the American and National Leagues."
+            };
+          } else {
+            const divisions = ["AL East", "AL Central", "AL West", "NL East", "NL Central", "NL West"];
+            const decoys = divisions.filter(d => d !== team.league).sort(() => Math.random() - 0.5).slice(0, 3);
+            const options = [...decoys, team.league].sort(() => Math.random() - 0.5);
+            this.servedIds.add(id);
+            return {
+              id,
+              question: `Which MLB division does the ${team.name} compete in?`,
+              options,
+              correctIndex: options.indexOf(team.league),
+              explanation: `The ${team.name} compete in the ${team.league}.`,
+              difficulty: "easy",
+              category: "Divisions",
+              funFact: `Their official scoreboard abbreviation is ${team.abbr}.`
+            };
+          }
         } else if (difficulty === "normal") {
-          const ws = WS_CHAMPS[Math.floor(Math.random() * WS_CHAMPS.length)];
-          const id = `proc_ws_${ws.year}_${Math.random()}`;
+          const unseenWs = WS_CHAMPS.filter(w => !this.servedIds.has(`proc_ws_${w.year}`));
+          const pool = unseenWs.length > 0 ? unseenWs : WS_CHAMPS;
+          const ws = pool[Math.floor(Math.random() * pool.length)];
+          const id = `proc_ws_${ws.year}_${this.servedIds.size}`;
           const options = [...ws.decoys, ws.champ].sort(() => Math.random() - 0.5);
-          const q = {
+          this.servedIds.add(id);
+          return {
             id,
             question: `Which franchise won the ${ws.year} World Series championship?`,
             options,
@@ -308,13 +530,14 @@
             category: "World Series",
             funFact: "The World Series trophy is named 'The Commissioner's Trophy'."
           };
-          this.servedIds.add(id);
-          return q;
         } else {
-          const stat = STAT_MILESTONES[Math.floor(Math.random() * STAT_MILESTONES.length)];
-          const id = `proc_stat_${stat.player.replace(/\s+/g, '_')}_${Math.random()}`;
+          const unseenStats = STAT_MILESTONES.filter(s => !this.servedIds.has(`proc_stat_${s.player.replace(/\s+/g, '_')}`));
+          const pool = unseenStats.length > 0 ? unseenStats : STAT_MILESTONES;
+          const stat = pool[Math.floor(Math.random() * pool.length)];
+          const id = `proc_stat_${stat.player.replace(/\s+/g, '_')}_${this.servedIds.size}`;
           const options = [...stat.decoys, stat.value].sort(() => Math.random() - 0.5);
-          const q = {
+          this.servedIds.add(id);
+          return {
             id,
             question: `What is the exact historic record number of ${stat.label} credited to ${stat.player}?`,
             options,
@@ -324,20 +547,66 @@
             category: "Historic Records",
             funFact: "This mark is widely considered among baseball's most untouchable milestones."
           };
-          this.servedIds.add(id);
-          return q;
         }
       }
     }
 
     const questionEngine = new QuestionEngine();
 
-    // --- MAIN REACT COMPONENT ---
+    function formatAuthError(err) {
+      const code = err?.code || "";
+      if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") {
+        return null;
+      }
+      if (code === "auth/unauthorized-domain") {
+        const host = window.location.hostname || "this domain";
+        return `Add "${host}" to Firebase Console → Authentication → Settings → Authorized domains to enable Google Sign-In here.`;
+      }
+      if (code === "auth/popup-blocked") {
+        return "Pop-up was blocked by Safari/browser. Allow pop-ups for this site and tap Sign in with Google again.";
+      }
+      return err?.message || "Google Sign-In failed. Please try again.";
+    }
+
+    function GoogleLogo() {
+      return (
+        <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+          <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"/>
+          <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"/>
+          <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"/>
+          <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"/>
+        </svg>
+      );
+    }
+
     function App() {
       const [currentTab, setCurrentTab] = useState("home"); // home, game, leaderboard, profile
-      const [difficulty, setDifficulty] = useState("normal"); // easy, normal, expert
-      const [challenge, setChallenge] = useState("endless"); // endless, grand_slam, daily, blitz, classic
-      
+      const [difficulty, setDifficulty] = useState("normal");
+      const [challenge, setChallenge] = useState("endless_innings");
+
+      // Firebase Auth & Cloud Profile State
+      const [bridgeReady, setBridgeReady] = useState(() => !!window.fbBridge);
+      const [currentUser, setCurrentUser] = useState(null);
+      const [isAuthLoading, setIsAuthLoading] = useState(false);
+      const [authError, setAuthError] = useState(null);
+      const [userProfile, setUserProfile] = useState(null);
+
+      // Local fallback profile values while signed out
+      const [localName, setLocalName] = useState(() => localStorage.getItem("dt_name") || "Slugger");
+      const [localTeam, setLocalTeam] = useState(() => localStorage.getItem("dt_team") || "New York Yankees");
+
+      // Profile edit UI state
+      const [isEditingName, setIsEditingName] = useState(false);
+      const [draftName, setDraftName] = useState("");
+      const [showTeamModal, setShowTeamModal] = useState(false);
+
+      // Global Leaderboard State & Filters
+      const [diffFilter, setDiffFilter] = useState("all");
+      const [chalFilter, setChalFilter] = useState("all");
+      const [cloudScores, setCloudScores] = useState([]);
+      const [isLbLoading, setIsLbLoading] = useState(false);
+      const [lbError, setLbError] = useState(null);
+
       // Game State
       const [gameState, setGameState] = useState({
         currentQuestion: null,
@@ -352,39 +621,173 @@
         selectedOption: null,
         isRevealed: false,
         isGameOver: false,
+        isSubmittingScore: false,
+        isScoreSubmitted: false,
+        submissionError: null,
         hitLabel: "",
         timeRemaining: 15
       });
 
-      // User Profile & Leaderboard
-      const [displayName, setDisplayName] = useState(() => localStorage.getItem("dt_name") || "Slugger");
-      const [favoriteTeam, setFavoriteTeam] = useState(() => localStorage.getItem("dt_team") || "New York Yankees");
-      const [leaderboard, setLeaderboard] = useState(() => {
-        const cached = localStorage.getItem("dt_leaderboard");
-        return cached ? JSON.parse(cached) : [
-          { name: "JudgeKing", team: "New York Yankees", score: 3200, streak: 11, diff: "expert", mode: "Endless" },
-          { name: "Ohtani5050", team: "Los Angeles Dodgers", score: 2850, streak: 9, diff: "expert", mode: "Grand Slam" },
-          { name: "BostonClutch", team: "Boston Red Sox", score: 2400, streak: 8, diff: "normal", mode: "Classic" },
-          { name: "CubsBeliever", team: "Chicago Cubs", score: 1950, streak: 7, diff: "normal", mode: "Daily" },
-          { name: "RookiePhenom", team: "Atlanta Braves", score: 1500, streak: 5, diff: "easy", mode: "Blitz" }
-        ];
-      });
-
       const timerRef = useRef(null);
+      const activeDisplayName = userProfile?.displayName || currentUser?.displayName || localName;
+      const activeFavoriteTeam = userProfile?.favoriteTeam || localTeam;
 
-      // Start Game
+      // Wait for ESM Firebase bridge
+      useEffect(() => {
+        if (window.fbBridge) {
+          setBridgeReady(true);
+          return;
+        }
+        const onReady = () => setBridgeReady(true);
+        window.addEventListener("fb-bridge-ready", onReady);
+        return () => window.removeEventListener("fb-bridge-ready", onReady);
+      }, []);
+
+      // Observe Auth State
+      useEffect(() => {
+        if (!bridgeReady || !window.fbBridge) return;
+        const unsub = window.fbBridge.onAuthStateChanged((user) => {
+          setCurrentUser(user);
+          if (user && window.__fbRedirectError) {
+            window.__fbRedirectError = null;
+          } else if (!user && window.__fbRedirectError) {
+            const msg = formatAuthError(window.__fbRedirectError);
+            if (msg) setAuthError(msg);
+            window.__fbRedirectError = null;
+          }
+        });
+        return () => unsub && unsub();
+      }, [bridgeReady]);
+
+      // Observe User Profile in Firestore when signed in
+      useEffect(() => {
+        if (!bridgeReady || !window.fbBridge || !currentUser) {
+          setUserProfile(null);
+          return;
+        }
+        const unsub = window.fbBridge.observeUserProfile(
+          currentUser.uid,
+          (data) => {
+            if (data) {
+              setUserProfile(data);
+            } else {
+              // Auto-bootstrap profile doc for new Google user
+              const initialProfile = {
+                displayName: (currentUser.displayName || localName || "Slugger").slice(0, 32),
+                favoriteTeam: localTeam || "New York Yankees",
+                totalScore: 0,
+                gamesPlayed: 0,
+                easyHighScore: 0,
+                normalHighScore: 0,
+                expertHighScore: 0,
+                challengesCompleted: 0
+              };
+              setUserProfile(initialProfile);
+              window.fbBridge.saveUserProfile(currentUser.uid, initialProfile).catch(console.warn);
+            }
+          },
+          (err) => console.warn("Profile listener error:", err)
+        );
+        return () => unsub && unsub();
+      }, [bridgeReady, currentUser?.uid]);
+
+      // Observe Global Leaderboard in Firestore when signed in
+      useEffect(() => {
+        if (!bridgeReady || !window.fbBridge || !currentUser) {
+          setCloudScores([]);
+          setIsLbLoading(false);
+          return;
+        }
+        setIsLbLoading(true);
+        setLbError(null);
+        const unsub = window.fbBridge.observeLeaderboard(
+          diffFilter,
+          (items) => {
+            setCloudScores(items);
+            setIsLbLoading(false);
+          },
+          (err) => {
+            setLbError(err?.message || "Unable to load global leaderboard.");
+            setIsLbLoading(false);
+          }
+        );
+        return () => unsub && unsub();
+      }, [bridgeReady, currentUser?.uid, diffFilter]);
+
+      const handleGoogleSignIn = async () => {
+        if (!window.fbBridge || isAuthLoading) return;
+        setIsAuthLoading(true);
+        setAuthError(null);
+        try {
+          await window.fbBridge.signInWithGoogle();
+        } catch (err) {
+          const msg = formatAuthError(err);
+          if (msg) setAuthError(msg);
+        } finally {
+          setIsAuthLoading(false);
+        }
+      };
+
+      const handleSignOut = async () => {
+        if (!window.fbBridge) return;
+        setAuthError(null);
+        try {
+          await window.fbBridge.signOutUser();
+        } catch (err) {
+          setAuthError(err?.message || "Failed to sign out");
+        }
+      };
+
+      const handleUpdateName = async (newName) => {
+        const clean = newName.trim().slice(0, 32);
+        if (clean.length < 2) return;
+        setLocalName(clean);
+        localStorage.setItem("dt_name", clean);
+        if (currentUser && window.fbBridge) {
+          const updated = {
+            ...(userProfile || {}),
+            displayName: clean,
+            favoriteTeam: activeFavoriteTeam
+          };
+          setUserProfile(prev => ({ ...(prev || {}), displayName: clean }));
+          await window.fbBridge.saveUserProfile(currentUser.uid, updated).catch(console.warn);
+        }
+      };
+
+      const handleUpdateTeam = async (newTeam) => {
+        setLocalTeam(newTeam);
+        localStorage.setItem("dt_team", newTeam);
+        if (currentUser && window.fbBridge) {
+          const updated = {
+            ...(userProfile || {}),
+            displayName: activeDisplayName,
+            favoriteTeam: newTeam
+          };
+          setUserProfile(prev => ({ ...(prev || {}), favoriteTeam: newTeam }));
+          await window.fbBridge.saveUserProfile(currentUser.uid, updated).catch(console.warn);
+        }
+      };
+
+      const getTimeLimit = (diff, chal) => {
+        if (chal === "speed_round") return 10;
+        if (diff === "easy") return 30;
+        if (diff === "normal") return 20;
+        return 15;
+      };
+
       const startGame = (diff, chal) => {
         setDifficulty(diff);
         setChallenge(chal);
         questionEngine.resetSession();
 
+        const modeObj = CHALLENGE_MODES.find(m => m.id === chal) || CHALLENGE_MODES[0];
         const q = questionEngine.getNextQuestion(diff);
-        const limit = chal === "blitz" ? 10 : (diff === "easy" ? 25 : (diff === "normal" ? 18 : 12));
+        const limit = getTimeLimit(diff, chal);
 
         setGameState({
           currentQuestion: q,
           questionNumber: 1,
-          totalQuestions: chal === "endless" ? 999 : 9,
+          totalQuestions: modeObj.totalQuestions,
           score: 0,
           strikes: 0,
           streak: 0,
@@ -394,20 +797,22 @@
           selectedOption: null,
           isRevealed: false,
           isGameOver: false,
+          isSubmittingScore: false,
+          isScoreSubmitted: false,
+          submissionError: null,
           hitLabel: "",
           timeRemaining: limit
         });
         setCurrentTab("game");
       };
 
-      // Timer countdown effect
       useEffect(() => {
         if (currentTab === "game" && !gameState.isRevealed && !gameState.isGameOver) {
           timerRef.current = setInterval(() => {
             setGameState(prev => {
               if (prev.timeRemaining <= 1) {
                 clearInterval(timerRef.current);
-                handleAnswer(-1); // Time out = strike
+                setTimeout(() => handleAnswer(-1), 0);
                 return { ...prev, timeRemaining: 0 };
               }
               return { ...prev, timeRemaining: prev.timeRemaining - 1 };
@@ -417,78 +822,79 @@
         return () => clearInterval(timerRef.current);
       }, [currentTab, gameState.isRevealed, gameState.isGameOver, gameState.questionNumber]);
 
-      // Handle Option Selection
       const handleAnswer = (index) => {
-        if (gameState.isRevealed || gameState.isGameOver) return;
-        clearInterval(timerRef.current);
+        setGameState(prev => {
+          if (prev.isRevealed || prev.isGameOver || !prev.currentQuestion) return prev;
+          clearInterval(timerRef.current);
 
-        const q = gameState.currentQuestion;
-        const isCorrect = (index === q.correctIndex);
-        const newStreak = isCorrect ? gameState.streak + 1 : 0;
-        const longest = Math.max(gameState.longestStreak, newStreak);
-        const newCorrect = isCorrect ? gameState.correctCount + 1 : gameState.correctCount;
+          const q = prev.currentQuestion;
+          const isCorrect = (index === q.correctIndex);
+          const newStreak = isCorrect ? prev.streak + 1 : 0;
+          const longest = Math.max(prev.longestStreak, newStreak);
+          const newCorrect = isCorrect ? prev.correctCount + 1 : prev.correctCount;
 
-        let addedPoints = 0;
-        let newStrikes = gameState.strikes;
-        let label = "";
-        let newBases = [...gameState.bases];
+          let addedPoints = 0;
+          let newStrikes = prev.strikes;
+          let label = "";
+          let newBases = [...prev.bases];
 
-        if (isCorrect) {
-          const baseMult = difficulty === "easy" ? 100 : (difficulty === "normal" ? 150 : 250);
-          const streakBonus = newStreak >= 4 ? 2.5 : (newStreak >= 2 ? 1.5 : 1.0);
+          if (isCorrect) {
+            const baseMult = difficulty === "easy" ? 100 : (difficulty === "normal" ? 150 : 250);
+            const streakBonus = newStreak >= 4 ? 2.5 : (newStreak >= 2 ? 1.5 : 1.0);
 
-          if (challenge === "grand_slam" && (newStreak % 4 === 0)) {
-            addedPoints = Math.round(baseMult * 4 * streakBonus);
-            label = `💥 GRAND SLAM! (+${addedPoints})`;
-            newBases = [false, false, false];
-          } else {
-            const hitTier = newStreak % 4;
-            if (hitTier === 1) {
-              addedPoints = Math.round(baseMult * streakBonus);
-              label = `⚾ Single! (+${addedPoints})`;
-              newBases = [true, newBases[0], newBases[1]];
-            } else if (hitTier === 2) {
-              addedPoints = Math.round(baseMult * 1.5 * streakBonus);
-              label = `⚡ Double! (+${addedPoints})`;
-              newBases = [false, true, newBases[0]];
-            } else if (hitTier === 3) {
-              addedPoints = Math.round(baseMult * 2.0 * streakBonus);
-              label = `🔥 Triple! (+${addedPoints})`;
-              newBases = [false, false, true];
-            } else {
-              addedPoints = Math.round(baseMult * 3.0 * streakBonus);
-              label = `🚀 HOME RUN! (+${addedPoints})`;
+            if (challenge === "grand_slam" && (newStreak % 4 === 0)) {
+              addedPoints = Math.round(baseMult * 4 * streakBonus);
+              label = `💥 GRAND SLAM! (+${addedPoints})`;
               newBases = [false, false, false];
+            } else {
+              const hitTier = newStreak % 4;
+              if (hitTier === 1) {
+                addedPoints = Math.round(baseMult * streakBonus);
+                label = `⚾ Single! (+${addedPoints})`;
+                newBases = [true, newBases[0], newBases[1]];
+              } else if (hitTier === 2) {
+                addedPoints = Math.round(baseMult * 1.5 * streakBonus);
+                label = `⚡ Double! (+${addedPoints})`;
+                newBases = [false, true, newBases[0]];
+              } else if (hitTier === 3) {
+                addedPoints = Math.round(baseMult * 2.0 * streakBonus);
+                label = `🔥 Triple! (+${addedPoints})`;
+                newBases = [false, false, true];
+              } else {
+                addedPoints = Math.round(baseMult * 3.0 * streakBonus);
+                label = `🚀 HOME RUN! (+${addedPoints})`;
+                newBases = [false, false, false];
+              }
             }
+          } else {
+            newStrikes += 1;
+            label = newStrikes >= 3 ? "❌ STRIKEOUT! 3 Strikes" : `⚠️ STRIKE ${newStrikes}!`;
           }
-        } else {
-          newStrikes += 1;
-          label = newStrikes >= 3 ? "❌ STRIKEOUT! 3 Strikes" : `⚠️ STRIKE ${newStrikes}!`;
-        }
 
-        const newScore = gameState.score + addedPoints;
-        const gameOver = (newStrikes >= 3) || (challenge !== "endless" && gameState.questionNumber >= gameState.totalQuestions);
+          const newScore = prev.score + addedPoints;
+          const modeObj = CHALLENGE_MODES.find(m => m.id === challenge);
+          const gameOver = (newStrikes >= 3) || (!modeObj?.isEndless && prev.questionNumber >= prev.totalQuestions);
 
-        setGameState(prev => ({
-          ...prev,
-          selectedOption: index,
-          isRevealed: true,
-          score: newScore,
-          strikes: newStrikes,
-          streak: newStreak,
-          longestStreak: longest,
-          correctCount: newCorrect,
-          bases: newBases,
-          hitLabel: label,
-          isGameOver: gameOver
-        }));
+          return {
+            ...prev,
+            selectedOption: index,
+            isRevealed: true,
+            score: newScore,
+            strikes: newStrikes,
+            streak: newStreak,
+            longestStreak: longest,
+            correctCount: newCorrect,
+            bases: newBases,
+            hitLabel: label,
+            isGameOver: gameOver
+          };
+        });
       };
 
-      // Next Question
       const nextQuestion = () => {
         if (gameState.isGameOver) return;
         const q = questionEngine.getNextQuestion(difficulty);
-        const limit = challenge === "blitz" ? 10 : (difficulty === "easy" ? 25 : (difficulty === "normal" ? 18 : 12));
+        const limit = getTimeLimit(difficulty, challenge);
 
         setGameState(prev => ({
           ...prev,
@@ -501,45 +907,109 @@
         }));
       };
 
-      // Post Score to Leaderboard
-      const submitScore = () => {
-        const newEntry = {
-          name: displayName,
-          team: favoriteTeam,
-          score: gameState.score,
-          streak: gameState.longestStreak,
-          diff: difficulty,
-          mode: challenge === "endless" ? "Endless" : (challenge === "grand_slam" ? "Grand Slam" : "Classic")
-        };
-        const updated = [...leaderboard, newEntry].sort((a, b) => b.score - a.score);
-        setLeaderboard(updated);
-        localStorage.setItem("dt_leaderboard", JSON.stringify(updated));
-        alert("🎉 Score posted to global leaderboard!");
-        setCurrentTab("leaderboard");
+      const submitScoreToCloud = async () => {
+        if (!currentUser || !window.fbBridge || gameState.isSubmittingScore || gameState.isScoreSubmitted) return;
+        if (gameState.score <= 0) {
+          setGameState(prev => ({ ...prev, submissionError: "Score must be greater than 0 runs to post." }));
+          return;
+        }
+        setGameState(prev => ({ ...prev, isSubmittingScore: true, submissionError: null }));
+        try {
+          await window.fbBridge.submitScore(currentUser.uid, {
+            displayName: activeDisplayName,
+            favoriteTeam: activeFavoriteTeam,
+            difficulty,
+            score: gameState.score,
+            correctAnswers: gameState.correctCount,
+            streak: gameState.longestStreak,
+            challengeType: challenge
+          });
+
+          const prevProfile = userProfile || {};
+          const updatedProfile = {
+            displayName: activeDisplayName,
+            favoriteTeam: activeFavoriteTeam,
+            totalScore: (prevProfile.totalScore || 0) + gameState.score,
+            gamesPlayed: (prevProfile.gamesPlayed || 0) + 1,
+            easyHighScore: difficulty === "easy" ? Math.max(prevProfile.easyHighScore || 0, gameState.score) : (prevProfile.easyHighScore || 0),
+            normalHighScore: difficulty === "normal" ? Math.max(prevProfile.normalHighScore || 0, gameState.score) : (prevProfile.normalHighScore || 0),
+            expertHighScore: difficulty === "expert" ? Math.max(prevProfile.expertHighScore || 0, gameState.score) : (prevProfile.expertHighScore || 0),
+            challengesCompleted: challenge !== "standard" ? (prevProfile.challengesCompleted || 0) + 1 : (prevProfile.challengesCompleted || 0)
+          };
+          await window.fbBridge.saveUserProfile(currentUser.uid, updatedProfile);
+
+          const accuracy = gameState.questionNumber > 0
+            ? Math.round((gameState.correctCount / gameState.questionNumber) * 100)
+            : 0;
+          const modeObj = CHALLENGE_MODES.find(m => m.id === challenge);
+          await window.fbBridge.recordGameHistory(currentUser.uid, {
+            difficulty,
+            score: gameState.score,
+            accuracy,
+            challengeName: modeObj?.shortTitle || "9-Inning Classic"
+          });
+
+          setGameState(prev => ({ ...prev, isSubmittingScore: false, isScoreSubmitted: true }));
+        } catch (err) {
+          setGameState(prev => ({
+            ...prev,
+            isSubmittingScore: false,
+            submissionError: err?.message || "Failed to post score."
+          }));
+        }
       };
 
+      const shareScore = async () => {
+        const accuracy = gameState.questionNumber > 0
+          ? Math.round((gameState.correctCount / gameState.questionNumber) * 100)
+          : 0;
+        const modeObj = CHALLENGE_MODES.find(m => m.id === challenge);
+        const diffLabel = difficulty === "easy" ? "Rookie" : (difficulty === "normal" ? "All-Star" : "Hall of Fame");
+        const text = `⚾ I scored ${gameState.score} runs in Diamond Trivia!\n🏆 Challenge: ${modeObj?.shortTitle} (${diffLabel})\n🎯 Accuracy: ${accuracy}% | Max Streak: ${gameState.longestStreak} hits\nCan you beat my score on the global leaderboard?`;
+        if (navigator.share) {
+          try {
+            await navigator.share({ title: "Diamond Trivia Score", text, url: window.location.href });
+            return;
+          } catch (_) {}
+        }
+        if (navigator.clipboard) {
+          await navigator.clipboard.writeText(text);
+          alert("Score copied to clipboard!");
+        }
+      };
+
+      const filteredScores = chalFilter === "all"
+        ? cloudScores
+        : cloudScores.filter(s => s.challengeType === chalFilter);
+
       return (
-        <div className="max-w-md mx-auto min-h-screen flex flex-col bg-[#080E1A] shadow-2xl relative">
-          
+        <div className="max-w-md mx-auto min-h-screen flex flex-col bg-[#080E1A] shadow-2xl relative w-full">
+
           {/* TOP APP BAR */}
-          <header className="px-4 py-3 bg-[#0F1E36] border-b border-[#1E355B] flex items-center justify-between sticky top-0 z-20">
+          <header className="px-4 py-3 safe-top bg-[#0F1E36] border-b border-[#1E355B] flex items-center justify-between sticky top-0 z-20">
             <div className="flex items-center space-x-2">
               <span className="text-xl">⚾</span>
-              <h1 className="text-lg font-black tracking-wider text-white">DIAMOND TRIVIA</h1>
+              <h1 className="text-base font-black tracking-wider text-white">DIAMOND TRIVIA</h1>
             </div>
-            <div className="flex items-center space-x-2 text-xs font-bold text-amber-400 bg-[#14243F] px-2.5 py-1 rounded-full border border-[#283F66]">
-              <span>★</span>
-              <span>{favoriteTeam.split(" ").pop()}</span>
-            </div>
+            <button
+              onClick={() => setCurrentTab("profile")}
+              className={`flex items-center space-x-1.5 text-[11px] font-bold px-2.5 py-1 rounded-full border transition-all ${
+                currentUser
+                  ? "text-emerald-400 bg-emerald-950/50 border-emerald-500/40"
+                  : "text-amber-400 bg-[#14243F] border-[#283F66]"
+              }`}
+            >
+              <span>{currentUser ? "●" : "👤"}</span>
+              <span>{currentUser ? "Google Connected" : "Sign In"}</span>
+            </button>
           </header>
 
           {/* MAIN CONTENT AREA */}
           <main className="flex-1 p-4 pb-24 overflow-y-auto custom-scrollbar">
-            
+
             {/* TAB: HOME */}
             {currentTab === "home" && (
               <div className="space-y-4">
-                {/* HERO STADIUM BANNER */}
                 <div className="relative rounded-2xl overflow-hidden border border-[#283F66] h-44 bg-gradient-to-t from-[#091222] via-[#0F1E36] to-[#1E355B] p-4 flex flex-col justify-end shadow-lg">
                   <div className="absolute top-3 right-3 text-4xl opacity-20">🏟️</div>
                   <div className="relative z-10">
@@ -578,12 +1048,7 @@
                 <div>
                   <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Never-Ending Challenges</h3>
                   <div className="space-y-2">
-                    {[
-                      { id: "endless", title: "♾️ Extra Innings Endless", desc: "Never-ending questions! Keep hitting until 3 strikes." },
-                      { id: "grand_slam", title: "💥 Grand Slam Streak", desc: "Load the bases & hit a 4x Grand Slam on every 4th streak!" },
-                      { id: "blitz", title: "⏱️ Pitcher's Duel Blitz", desc: "Fast-paced 10-second pitch clock per question." },
-                      { id: "classic", title: "⚾ 9-Inning Classic", desc: "Regulation 9-question game with 3 strikes allowance." }
-                    ].map(c => (
+                    {CHALLENGE_MODES.map(c => (
                       <div
                         key={c.id}
                         onClick={() => setChallenge(c.id)}
@@ -617,31 +1082,25 @@
             {/* TAB: GAME SCREEN */}
             {currentTab === "game" && (
               <div className="space-y-4">
-                {/* SCOREBOARD */}
                 <div className="bg-[#14243F] border border-[#283F66] rounded-2xl p-3 shadow-lg">
                   <div className="flex items-center justify-between">
                     <div>
                       <div className="text-[10px] font-bold text-slate-400 uppercase">INNING</div>
                       <div className="text-base font-black text-amber-400">
-                        {challenge === "endless" ? `Inn ${gameState.questionNumber}` : `${gameState.questionNumber}/9`}
+                        {challenge === "endless_innings" ? `Inn ${gameState.questionNumber}` : `${gameState.questionNumber}/${gameState.totalQuestions}`}
                       </div>
                     </div>
                     <div className="text-center">
                       <div className="text-[10px] font-bold text-amber-400 uppercase">RUNS</div>
                       <div className="text-2xl font-black text-amber-400 font-mono">{gameState.score}</div>
                     </div>
-                    {/* BASES DIAMOND */}
                     <div className="w-12 h-12 relative flex items-center justify-center">
                       <div className="w-8 h-8 rotate-45 border border-white/40 relative">
-                        {/* 1st Base */}
                         <div className={`w-2.5 h-2.5 rounded-full absolute -right-1.5 top-1/2 -translate-y-1/2 ${gameState.bases[0] ? "bg-amber-400 glow-gold" : "bg-white/40"}`}></div>
-                        {/* 2nd Base */}
                         <div className={`w-2.5 h-2.5 rounded-full absolute -top-1.5 left-1/2 -translate-x-1/2 ${gameState.bases[1] ? "bg-amber-400 glow-gold" : "bg-white/40"}`}></div>
-                        {/* 3rd Base */}
                         <div className={`w-2.5 h-2.5 rounded-full absolute -left-1.5 top-1/2 -translate-y-1/2 ${gameState.bases[2] ? "bg-amber-400 glow-gold" : "bg-white/40"}`}></div>
                       </div>
                     </div>
-                    {/* STRIKES */}
                     <div className="text-center">
                       <div className="text-[10px] font-bold text-red-500 uppercase">STRIKES</div>
                       <div className="flex space-x-1 mt-1">
@@ -655,7 +1114,6 @@
                         ))}
                       </div>
                     </div>
-                    {/* CLOCK */}
                     <div>
                       <div className="text-[10px] font-bold text-slate-400 uppercase">CLOCK</div>
                       <div className={`text-sm font-black ${gameState.timeRemaining <= 5 ? "text-red-500 animate-pulse" : "text-white"}`}>
@@ -665,7 +1123,6 @@
                   </div>
                 </div>
 
-                {/* QUESTION CARD */}
                 {gameState.currentQuestion && (
                   <div className="bg-[#14243F] border border-[#283F66] rounded-2xl p-4 shadow-lg">
                     <div className="flex items-center justify-between text-xs text-slate-400 mb-2">
@@ -680,7 +1137,6 @@
                   </div>
                 )}
 
-                {/* 4 OPTION BUTTONS */}
                 {gameState.currentQuestion && (
                   <div className="space-y-2">
                     {gameState.currentQuestion.options.map((opt, idx) => {
@@ -702,7 +1158,7 @@
                           className={`w-full p-3.5 rounded-xl border text-left flex items-center justify-between transition-all ${btnStyle}`}
                         >
                           <div className="flex items-center space-x-3">
-                            <span className="w-6 h-6 rounded-full bg-[#091222] border border-white/20 flex items-center justify-center text-xs font-bold text-amber-400">
+                            <span className="w-6 h-6 rounded-full bg-[#091222] border border-white/20 flex items-center justify-center text-xs font-bold text-amber-400 shrink-0">
                               {["A", "B", "C", "D"][idx]}
                             </span>
                             <span className="text-sm font-medium">{opt}</span>
@@ -715,9 +1171,8 @@
                   </div>
                 )}
 
-                {/* REVEAL FEEDBACK CARD */}
                 {gameState.isRevealed && (
-                  <div className={`p-4 rounded-xl border ${gameState.strikes >= 3 ? "bg-red-950/40 border-red-500" : "bg-emerald-950/40 border-emerald-500"} space-y-2 animate-fade-in`}>
+                  <div className={`p-4 rounded-xl border ${gameState.strikes >= 3 ? "bg-red-950/40 border-red-500" : "bg-emerald-950/40 border-emerald-500"} space-y-2`}>
                     <div className="font-black text-sm text-amber-400">{gameState.hitLabel}</div>
                     <p className="text-xs text-slate-300 leading-relaxed">{gameState.currentQuestion?.explanation}</p>
                     {gameState.currentQuestion?.funFact && (
@@ -736,7 +1191,6 @@
                   </div>
                 )}
 
-                {/* GAME OVER MODAL */}
                 {gameState.isGameOver && (
                   <div className="fixed inset-0 bg-black/80 flex items-center justify-center p-4 z-50">
                     <div className="bg-[#14243F] border border-[#283F66] rounded-2xl p-5 max-w-sm w-full text-center space-y-3">
@@ -748,7 +1202,7 @@
                       </div>
                       <div className="grid grid-cols-2 gap-2 text-xs">
                         <div className="bg-[#1E355B] p-2 rounded">
-                          <span className="text-slate-400 block">Streak</span>
+                          <span className="text-slate-400 block">Max Streak</span>
                           <span className="font-bold text-amber-400">{gameState.longestStreak} Hits</span>
                         </div>
                         <div className="bg-[#1E355B] p-2 rounded">
@@ -756,12 +1210,49 @@
                           <span className="font-bold text-emerald-400">{gameState.correctCount}/{gameState.questionNumber}</span>
                         </div>
                       </div>
-                      <div className="space-y-2 pt-2">
+
+                      {gameState.submissionError && (
+                        <div className="text-xs text-red-400 bg-red-950/40 border border-red-500/40 rounded-lg p-2">
+                          {gameState.submissionError}
+                        </div>
+                      )}
+                      {authError && !currentUser && (
+                        <div className="text-xs text-red-400 bg-red-950/40 border border-red-500/40 rounded-lg p-2">
+                          {authError}
+                        </div>
+                      )}
+
+                      <div className="space-y-2 pt-1">
+                        {currentUser ? (
+                          <button
+                            disabled={gameState.isSubmittingScore || gameState.isScoreSubmitted}
+                            onClick={submitScoreToCloud}
+                            className={`w-full py-3 font-black rounded-xl text-sm transition-all ${
+                              gameState.isScoreSubmitted
+                                ? "bg-emerald-500 text-[#091222]"
+                                : "bg-amber-400 hover:bg-amber-300 text-[#091222]"
+                            }`}
+                          >
+                            {gameState.isSubmittingScore
+                              ? "POSTING SCORE..."
+                              : (gameState.isScoreSubmitted ? "✓ POSTED TO GLOBAL LEADERBOARD!" : "POST TO LEADERBOARD 🌟")}
+                          </button>
+                        ) : (
+                          <button
+                            disabled={isAuthLoading}
+                            onClick={handleGoogleSignIn}
+                            className="w-full py-3 bg-amber-400 hover:bg-amber-300 text-[#091222] font-black rounded-xl text-sm flex items-center justify-center space-x-2"
+                          >
+                            <GoogleLogo />
+                            <span>{isAuthLoading ? "Signing in..." : "Sign in with Google to Post"}</span>
+                          </button>
+                        )}
+
                         <button
-                          onClick={submitScore}
-                          className="w-full py-3 bg-amber-400 hover:bg-amber-300 text-[#091222] font-black rounded-xl text-sm"
+                          onClick={shareScore}
+                          className="w-full py-2.5 border border-[#283F66] text-white font-bold rounded-xl text-xs hover:bg-[#1E355B]"
                         >
-                          POST TO LEADERBOARD 🌟
+                          COMPETE WITH FRIENDS (SHARE)
                         </button>
                         <button
                           onClick={() => startGame(difficulty, challenge)}
@@ -771,7 +1262,7 @@
                         </button>
                         <button
                           onClick={() => setCurrentTab("home")}
-                          className="w-full py-2 text-xs text-slate-400 hover:text-white"
+                          className="w-full py-1.5 text-xs text-slate-400 hover:text-white"
                         >
                           Back to Dugout (Home)
                         </button>
@@ -786,75 +1277,254 @@
             {currentTab === "leaderboard" && (
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
-                  <h2 className="text-lg font-black text-white">GLOBAL LEADERBOARD</h2>
-                  <span className="text-xs text-amber-400 font-bold">Live Rankings</span>
+                  <div>
+                    <h2 className="text-lg font-black text-white">GLOBAL LEADERBOARDS</h2>
+                    <p className="text-xs text-amber-400 font-semibold">Compete with friends & Android players live</p>
+                  </div>
+                  <span className="text-2xl">🏆</span>
                 </div>
-                <div className="space-y-2">
-                  {leaderboard.map((item, index) => (
-                    <div
-                      key={index}
-                      className="bg-[#14243F] border border-[#283F66] p-3 rounded-xl flex items-center justify-between"
+
+                {/* Difficulty Filters */}
+                <div className="flex space-x-2 overflow-x-auto pb-1">
+                  {[
+                    { id: "all", label: "All Levels" },
+                    { id: "easy", label: "Rookie" },
+                    { id: "normal", label: "All-Star" },
+                    { id: "expert", label: "Hall of Fame" }
+                  ].map(f => (
+                    <button
+                      key={f.id}
+                      onClick={() => setDiffFilter(f.id)}
+                      className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap border ${
+                        diffFilter === f.id
+                          ? "bg-amber-400 text-[#091222] border-amber-400"
+                          : "bg-[#14243F] text-white border-[#283F66]"
+                      }`}
                     >
-                      <div className="flex items-center space-x-3">
-                        <div className={`w-7 h-7 rounded-full flex items-center justify-center font-black text-xs ${
-                          index === 0 ? "bg-amber-400 text-black" : (index === 1 ? "bg-slate-300 text-black" : (index === 2 ? "bg-amber-700 text-white" : "bg-[#091222] text-slate-400"))
-                        }`}>
-                          #{index + 1}
-                        </div>
-                        <div>
-                          <div className="font-bold text-sm text-white">{item.name}</div>
-                          <div className="text-[11px] text-slate-400">⚾ {item.team} • {item.mode}</div>
-                        </div>
-                      </div>
-                      <div className="text-right">
-                        <div className="font-black text-amber-400 text-base">{item.score}</div>
-                        <div className="text-[10px] text-emerald-400">{item.streak} Streak</div>
-                      </div>
-                    </div>
+                      {f.label}
+                    </button>
                   ))}
                 </div>
+
+                {/* Challenge Filters */}
+                <div className="flex space-x-2 overflow-x-auto pb-1">
+                  {[
+                    { id: "all", label: "All Challenges" },
+                    { id: "endless_innings", label: "♾️ Endless" },
+                    { id: "grand_slam", label: "💥 Grand Slam" },
+                    { id: "daily", label: "📅 Daily" },
+                    { id: "speed_round", label: "⏱️ Blitz" },
+                    { id: "standard", label: "⚾ 9-Inning" }
+                  ].map(c => (
+                    <button
+                      key={c.id}
+                      onClick={() => setChalFilter(c.id)}
+                      className={`px-3 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap border ${
+                        chalFilter === c.id
+                          ? "bg-[#1E355B] text-amber-400 border-amber-400/50"
+                          : "bg-[#091222] text-slate-300 border-[#283F66]"
+                      }`}
+                    >
+                      {c.label}
+                    </button>
+                  ))}
+                </div>
+
+                {!currentUser ? (
+                  <div className="bg-[#14243F] border border-[#283F66] rounded-2xl p-5 text-center space-y-3 mt-4">
+                    <div className="text-3xl">🌎</div>
+                    <h3 className="text-base font-black text-white">Connect with Google</h3>
+                    <p className="text-xs text-slate-300 leading-relaxed">
+                      Sign in with Google to view live Global Leaderboards shared with Android players and post your scores.
+                    </p>
+                    {authError && (
+                      <div className="text-xs text-red-400 bg-red-950/40 border border-red-500/40 rounded-lg p-2.5 text-left">
+                        {authError}
+                      </div>
+                    )}
+                    <button
+                      disabled={isAuthLoading}
+                      onClick={handleGoogleSignIn}
+                      className="w-full py-3 bg-amber-400 hover:bg-amber-300 text-[#091222] font-black rounded-xl text-sm flex items-center justify-center space-x-2"
+                    >
+                      <GoogleLogo />
+                      <span>{isAuthLoading ? "Signing in..." : "Sign in with Google"}</span>
+                    </button>
+                  </div>
+                ) : isLbLoading ? (
+                  <div className="py-12 text-center text-amber-400 text-sm font-bold">Loading global standings...</div>
+                ) : lbError ? (
+                  <div className="bg-red-950/40 border border-red-500/40 rounded-xl p-4 text-xs text-red-300 text-center">
+                    {lbError}
+                  </div>
+                ) : filteredScores.length === 0 ? (
+                  <div className="py-12 text-center space-y-2">
+                    <div className="text-4xl opacity-40">⚾</div>
+                    <div className="text-sm font-bold text-white">No scores posted in this category yet!</div>
+                    <div className="text-xs text-amber-400">Step up to the plate and set the first record!</div>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {filteredScores.map((item, index) => {
+                      const rank = index + 1;
+                      const isMe = item.userId === currentUser.uid;
+                      return (
+                        <div
+                          key={item.scoreId || index}
+                          className={`p-3 rounded-xl border flex items-center justify-between ${
+                            isMe ? "bg-[#1E355B] border-amber-400" : "bg-[#14243F] border-[#283F66]"
+                          }`}
+                        >
+                          <div className="flex items-center space-x-3">
+                            <div className={`w-8 h-8 rounded-full flex items-center justify-center font-black text-xs shrink-0 ${
+                              rank === 1 ? "bg-amber-400 text-[#091222]" : (rank === 2 ? "bg-slate-300 text-[#091222]" : (rank === 3 ? "bg-amber-700 text-white" : "bg-[#091222] text-slate-300"))
+                            }`}>
+                              #{rank}
+                            </div>
+                            <div>
+                              <div className="flex items-center space-x-1.5">
+                                <span className="font-bold text-sm text-white">{item.displayName}</span>
+                                {isMe && (
+                                  <span className="bg-amber-400 text-[#091222] text-[9px] font-black px-1.5 py-0.5 rounded">YOU</span>
+                                )}
+                              </div>
+                              <div className="text-[11px] text-slate-400">
+                                ⚾ {item.favoriteTeam} • <span className="text-amber-400 font-bold uppercase">{item.difficulty}</span>
+                              </div>
+                            </div>
+                          </div>
+                          <div className="text-right">
+                            <div className="font-black text-amber-400 text-sm">{item.score} RUNS</div>
+                            <div className="text-[10px] text-slate-400">🔥 {item.streak} streak</div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             )}
 
-            {/* TAB: PROFILE */}
+            {/* TAB: PROFILE (INCLUDES "CONNECTED WITH GOOGLE" & CAREER STATS) */}
             {currentTab === "profile" && (
               <div className="space-y-4">
-                <div className="bg-[#14243F] border border-[#283F66] rounded-2xl p-4 text-center">
+                {/* Profile Header Card */}
+                <div className="bg-[#14243F] border border-[#283F66] rounded-2xl p-5 text-center space-y-2.5">
                   <div className="w-16 h-16 rounded-full bg-[#1E355B] border-2 border-amber-400 mx-auto flex items-center justify-center text-3xl">
-                    🧢
+                    ⚾
                   </div>
-                  <h2 className="text-xl font-black text-white mt-2">{displayName}</h2>
-                  <p className="text-xs text-amber-400 font-bold">⚾ {favoriteTeam}</p>
+                  {isEditingName ? (
+                    <div className="flex items-center space-x-2 max-w-xs mx-auto">
+                      <input
+                        type="text"
+                        maxLength={30}
+                        value={draftName}
+                        onChange={e => setDraftName(e.target.value)}
+                        className="flex-1 bg-[#091222] border border-amber-400 rounded-lg px-3 py-1.5 text-sm text-white focus:outline-none"
+                      />
+                      <button
+                        onClick={() => {
+                          handleUpdateName(draftName);
+                          setIsEditingName(false);
+                        }}
+                        className="px-3 py-1.5 bg-amber-400 text-[#091222] font-bold rounded-lg text-xs"
+                      >
+                        Save
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-center space-x-2">
+                      <h2 className="text-xl font-black text-white">{activeDisplayName}</h2>
+                      <button
+                        onClick={() => {
+                          setDraftName(activeDisplayName);
+                          setIsEditingName(true);
+                        }}
+                        className="text-amber-400 text-xs font-bold px-1.5 py-0.5 rounded bg-[#091222] border border-[#283F66]"
+                        aria-label="Edit display name"
+                      >
+                        ✎
+                      </button>
+                    </div>
+                  )}
+
+                  <button
+                    onClick={() => setShowTeamModal(true)}
+                    className="inline-flex items-center space-x-2 bg-[#091222] border border-[#283F66] rounded-full px-3.5 py-1.5 text-xs"
+                  >
+                    <span className="text-amber-400 font-bold">⚾ {activeFavoriteTeam}</span>
+                    <span className="text-slate-400 text-[10px] font-semibold">CHANGE</span>
+                  </button>
                 </div>
 
-                <div className="bg-[#14243F] border border-[#283F66] rounded-2xl p-4 space-y-3">
-                  <h3 className="text-xs font-bold text-slate-400 uppercase">Player Settings</h3>
-                  <div>
-                    <label className="text-xs text-slate-400 block mb-1">Display Name</label>
-                    <input
-                      type="text"
-                      value={displayName}
-                      onChange={e => {
-                        setDisplayName(e.target.value);
-                        localStorage.setItem("dt_name", e.target.value);
-                      }}
-                      className="w-full bg-[#091222] border border-[#283F66] rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-amber-400"
-                    />
+                {/* Career Stats */}
+                <div>
+                  <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Career Stats</h3>
+                  <div className="grid grid-cols-2 gap-2 mb-2">
+                    <div className="bg-[#14243F] border border-[#283F66] rounded-xl p-3 text-center">
+                      <div className="text-[10px] font-bold text-slate-400">TOTAL RUNS</div>
+                      <div className="text-lg font-black text-amber-400 mt-0.5">{userProfile?.totalScore || 0}</div>
+                    </div>
+                    <div className="bg-[#14243F] border border-[#283F66] rounded-xl p-3 text-center">
+                      <div className="text-[10px] font-bold text-slate-400">GAMES PLAYED</div>
+                      <div className="text-lg font-black text-white mt-0.5">{userProfile?.gamesPlayed || 0}</div>
+                    </div>
                   </div>
-                  <div>
-                    <label className="text-xs text-slate-400 block mb-1">Favorite MLB Team</label>
-                    <select
-                      value={favoriteTeam}
-                      onChange={e => {
-                        setFavoriteTeam(e.target.value);
-                        localStorage.setItem("dt_team", e.target.value);
-                      }}
-                      className="w-full bg-[#091222] border border-[#283F66] rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-amber-400"
-                    >
-                      {MLB_TEAMS.map((t, idx) => (
-                        <option key={idx} value={t.name}>{t.name} ({t.league})</option>
-                      ))}
-                    </select>
+                  <div className="grid grid-cols-3 gap-2">
+                    <div className="bg-[#14243F] border border-[#283F66] rounded-xl p-2.5 text-center">
+                      <div className="text-[9px] font-bold text-slate-400">🥉 ROOKIE</div>
+                      <div className="text-base font-black text-emerald-400 mt-0.5">{userProfile?.easyHighScore || 0}</div>
+                    </div>
+                    <div className="bg-[#14243F] border border-[#283F66] rounded-xl p-2.5 text-center">
+                      <div className="text-[9px] font-bold text-slate-400">🥈 ALL-STAR</div>
+                      <div className="text-base font-black text-amber-400 mt-0.5">{userProfile?.normalHighScore || 0}</div>
+                    </div>
+                    <div className="bg-[#14243F] border border-[#283F66] rounded-xl p-2.5 text-center">
+                      <div className="text-[9px] font-bold text-slate-400">🥇 HOF</div>
+                      <div className="text-base font-black text-orange-500 mt-0.5">{userProfile?.expertHighScore || 0}</div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* GLOBAL ACCOUNT & SYNC (MATCHES ANDROID ProfileScreen.kt) */}
+                <div>
+                  <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Global Account & Sync</h3>
+                  <div className="bg-[#14243F] border border-[#283F66] rounded-2xl p-4 space-y-3">
+                    {currentUser ? (
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="text-sm font-bold text-emerald-400">Connected with Google</div>
+                          <div className="text-[11px] text-slate-300 truncate">{currentUser.email || activeDisplayName}</div>
+                          <div className="text-[11px] text-slate-400 mt-0.5">Scores automatically sync to global leaderboards</div>
+                        </div>
+                        <button
+                          onClick={handleSignOut}
+                          className="px-3 py-2 border border-red-500/60 text-red-400 rounded-xl text-xs font-bold shrink-0 hover:bg-red-950/40"
+                        >
+                          Sign Out
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="space-y-2.5">
+                        <div className="text-sm font-bold text-white">Compete with Friends Globally</div>
+                        <p className="text-xs text-slate-300 leading-relaxed">
+                          Sign in with Google to post your high scores to the global leaderboards and challenge baseball fans worldwide.
+                        </p>
+                        {authError && (
+                          <div className="text-xs text-red-400 bg-red-950/40 border border-red-500/40 rounded-lg p-2.5">
+                            {authError}
+                          </div>
+                        )}
+                        <button
+                          disabled={isAuthLoading || !bridgeReady}
+                          onClick={handleGoogleSignIn}
+                          className="w-full py-3 bg-amber-400 hover:bg-amber-300 disabled:opacity-60 text-[#091222] font-black rounded-xl text-sm flex items-center justify-center space-x-2"
+                        >
+                          <GoogleLogo />
+                          <span>{isAuthLoading ? "Connecting..." : "Sign in with Google"}</span>
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -866,8 +1536,47 @@
 
           </main>
 
+          {/* TEAM PICKER MODAL */}
+          {showTeamModal && (
+            <div className="fixed inset-0 bg-black/80 flex items-center justify-center p-4 z-50">
+              <div className="bg-[#14243F] border border-[#283F66] rounded-2xl p-4 max-w-sm w-full space-y-3">
+                <h3 className="text-base font-black text-white">SELECT YOUR MLB TEAM</h3>
+                <p className="text-xs text-amber-400">Represent your favorite franchise on the global leaderboards!</p>
+                <div className="max-h-72 overflow-y-auto space-y-1.5 pr-1 custom-scrollbar">
+                  {MLB_TEAMS.map(t => {
+                    const selected = activeFavoriteTeam === t.name;
+                    return (
+                      <button
+                        key={t.abbr}
+                        onClick={() => {
+                          handleUpdateTeam(t.name);
+                          setShowTeamModal(false);
+                        }}
+                        className={`w-full text-left px-3 py-2.5 rounded-xl border flex items-center justify-between ${
+                          selected ? "bg-[#1E355B] border-amber-400" : "bg-[#091222] border-[#283F66]"
+                        }`}
+                      >
+                        <div>
+                          <div className="text-sm font-bold text-white">{t.name}</div>
+                          <div className="text-[11px] text-slate-400">{t.city} • {t.league}</div>
+                        </div>
+                        {selected && <span className="text-amber-400 font-black">✓</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+                <button
+                  onClick={() => setShowTeamModal(false)}
+                  className="w-full py-2.5 bg-amber-400 text-[#091222] font-black rounded-xl text-sm"
+                >
+                  Done
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* BOTTOM NAVIGATION BAR */}
-          <nav className="fixed bottom-0 left-0 right-0 max-w-md mx-auto bg-[#0F1E36] border-t border-[#1E355B] px-6 py-2 flex items-center justify-between z-20">
+          <nav className="fixed bottom-0 left-0 right-0 max-w-md mx-auto bg-[#0F1E36] border-t border-[#1E355B] px-6 py-2 safe-bottom flex items-center justify-between z-20">
             {[
               { id: "home", label: "Play", icon: "⚾" },
               { id: "leaderboard", label: "Rankings", icon: "🏆" },
